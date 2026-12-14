@@ -39,7 +39,8 @@ struct AppList: View {
     let page: SidebarItem
 
     var body: some View {
-        List {
+        @Bindable var model = model
+        return List(selection: $model.selection) {
             if model.isScanning {
                 HStack(spacing: Space.sm) {
                     ProgressView().controlSize(.small)

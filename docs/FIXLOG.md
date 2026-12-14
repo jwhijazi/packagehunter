@@ -14,3 +14,16 @@ Symptom, cause, fix — and the rule to carry forward.
   target keeps its lexical path for broken-link classification.
 - Rule: never trust one hop of a symlink — resolve the whole chain,
   and let a broken end report its target path instead of vanishing.
+
+## Clicking a row selected nothing (2026-12-14, M1)
+
+- Symptom: clicking any app in the list (first noticed on the npm rows)
+  left the detail pane on "No Selection".
+- Cause: the rewritten `AppList` used a plain `List { … }` and dropped
+  the template's `selection:` binding, so rows had no selection to give.
+  Seed snapshots masked it by setting `model.selection` in code.
+- Fix: `List(selection: $model.selection)` with `@Bindable` in `AppList`;
+  verified by an Accessibility click on a real npm row (yoinks), which
+  now highlights and fills the detail pane.
+- Rule: a selectable list must pass its `selection:` binding — and
+  verify selection by clicking, never only by seeded state.
