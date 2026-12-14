@@ -567,21 +567,99 @@ UX:
   confirming; non-npm apps show Remove disabled ("Only npm apps can be
   removed here")
 
+## M5 — Homebrew
+
+Test subject (to agree before S-031 manual steps): a tiny sacrificial
+formula with no dependents, installed only for update/remove tests —
+`hello` is the candidate (`brew install hello`, one binary, nothing
+depends on it, reinstallable in seconds).
+
+### S-030 Recognize Homebrew apps
+As the user, I see Homebrew formulae as their own Kind with their real
+version and full on-disk size, instead of anonymous shell links.
+Screens: homebrew-light.png, all-light.png (seeded git row)
+Depends: S-011 (pages), S-015, S-016
+Acceptance:
+- [unit] A bin symlink into `<prefix>/Cellar/<formula>/<version>/…`
+  classifies Kind Homebrew, with Version = the Cellar version segment
+  and the formula identifier = the Cellar segment (e.g. `openssl@4`),
+  even when the bin name differs (alias links share one formula).
+- [unit] Size on Disk for a Homebrew app is the whole
+  Cellar/<formula>/<version> directory, symlink-safe as in S-015.
+- [unit] The `brew` binary itself (target outside Cellar) stays Kind
+  Shell and Core; a personal script in a scanned folder is unaffected.
+- [self] Stored Shell rows whose targets enter a Cellar are
+  reclassified Homebrew on launch (kind, formula, version refreshed
+  from stored fields), without a rescan.
+- [snap] The sidebar gains a "Homebrew" page listing only Homebrew
+  apps; rows read "Homebrew" as their Kind and the detail Version
+  shows the Cellar version.
+Status: todo
+
+UX:
+- Flow: scan or launch -> Homebrew rows carry the Homebrew Kind ->
+  sidebar Homebrew page filters them
+- Surface: Kind label in rows/detail (S-006); one more sidebar page
+  (S-010's pattern)
+- States: version-less Cellar entries (unpacked layout oddities) read
+  Version "—", Kind stays Homebrew
+- Words: Kind label "Homebrew", page "Homebrew"
+- Access: VoiceOver reads "openssl, Homebrew, version 4.1.1"
+
+### S-031 Update and remove Homebrew apps
+As the user, I update and remove Homebrew formulae from the detail
+pane with the same confirmations as npm, and PackageHunter runs
+`brew` itself.
+Screens: all-light.png (detail Actions for a Homebrew app)
+Depends: S-030, S-019, S-021
+Acceptance:
+- [unit] Commands built for a fixture formula are exactly
+  `brew upgrade <formula>` and `brew uninstall <formula>`, run with
+  the brew executable resolved from the app's own prefix (sibling of
+  its bin folder, then fixed prefixes) — never PATH.
+- [unit] `brew uses --installed <formula>` output parses to the
+  dependent formula names list shown in the removal confirmation.
+- [self] Against a fake runner, update and removal record exactly
+  those commands; a Core formula (openssl) has an empty removal plan
+  and no reachable remove action, while `brew` itself stays Core.
+- [snap] The update confirmation names the exact brew command;
+  the removal confirmation lists the Cellar formula directory and
+  every bin link the scanner found for that formula, plus "Also
+  used by:" names when `brew uses` reports any.
+- [manual] With the agreed test formula installed: Update runs the
+  shown command and the app rescans; Remove… shows the exact files,
+  confirming removes the formula and its bin link, and the next scan
+  shows no trace.
+Status: todo
+
+UX:
+- Flow: detail Actions "Update"/"Remove…" -> confirmation naming the
+  exact brew command (and files, for removal) -> progress with Cancel
+  -> rescan; Escape/Cancel changes nothing
+- Surface: confirmation dialogs in the detail column (S-019/S-021
+  patterns); before the removal dialog, `brew uses` runs behind the
+  button's spinner so the warning is current
+- States: Core formulae show the Core note and no Remove button;
+  updating shows "Updating <name>…"; failure shows the inline error
+  with brew's last output lines, formula untouched
+- Words: "Update", "Update Package", "Remove…", "Remove Package",
+  "Also used by:"
+- Access: dialogs are VoiceOver-readable before confirming; Escape
+  cancels both
+
 ## Later
 
-- S-030 Manage Homebrew packages the same way (remove/update via `brew`):
-  same confirmation and progress patterns, second manager.
-- S-031 Manage Swift source packages: folder size, `Package.swift`
+- S-032 Manage Swift source packages: folder size, `Package.swift`
   versions and dependencies, update = `git pull`, remove = delete folder.
-- S-032 Update All: run every pending npm update with one progress list.
-- S-033 Health findings: broken symlinks, orphaned bin links, and the
+- S-033 Update All: run every pending npm update with one progress list.
+- S-034 Health findings: broken symlinks, orphaned bin links, and the
   same command shadowing itself in several PATH folders.
-- S-034 Include `/Applications` and `~/Applications` app bundles on their
+- S-035 Include `/Applications` and `~/Applications` app bundles on their
   own "Apps" page, kept apart from found commands.
-- S-035 Menu-bar quick search panel with a global shortcut.
-- S-036 CLI: `packagehunter list/search/path` for scripts and agents.
-- S-037 Custom scan folders, added in Settings.
-- S-038 Open-source release: final name and bundle ID, notarized DMG,
+- S-036 Menu-bar quick search panel with a global shortcut.
+- S-037 CLI: `packagehunter list/search/path` for scripts and agents.
+- S-038 Custom scan folders, added in Settings.
+- S-039 Open-source release: final name and bundle ID, notarized DMG,
   README with screenshots.
 
 ## Dropped
