@@ -69,6 +69,24 @@ func usedByAnalyzer() {
     #expect(dependentNames(of: "missing", among: entries) == [])
 }
 
+@Test("Brew commands name exactly one formula; uses output parses to names")
+func brewCommands() {
+    #expect(ManagerCommands.brewUpdate(brew: "/opt/homebrew/bin/brew", formula: "hello").arguments == ["upgrade", "hello"])
+    #expect(ManagerCommands.brewRemove(brew: "/opt/homebrew/bin/brew", formula: "openssl@4").arguments == ["uninstall", "openssl@4"])
+    #expect(ManagerCommands.brewUses(brew: "/opt/homebrew/bin/brew", formula: "git").arguments == ["uses", "--installed", "git"])
+    #expect(ManagerCommands.parseBrewUses("node\nrepomix\n") == ["node", "repomix"])
+    #expect(ManagerCommands.parseBrewUses("wget git\nwget\n") == ["git", "wget"])
+    #expect(ManagerCommands.parseBrewUses("") == [])
+}
+
+@Test("resolveBrew prefers the sibling brew in the app's bin folder")
+func resolveBrew() {
+    let fx = Fixture()
+    defer { fx.cleanup() }
+    fx.write("prefix/bin/brew", "x", executable: true)
+    #expect(ManagerCommands.resolveBrew(home: fx.root, sourceFolder: fx.url("prefix/bin").path) == fx.url("prefix/bin/brew").path)
+}
+
 @Test("Process runner really runs a command and captures its output")
 func processRunner() async throws {
     let runner = ProcessCommandRunner()

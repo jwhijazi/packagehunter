@@ -136,12 +136,12 @@ enum SelfTest {
             let commandBox = CommandBox()
             if let betaApp = apps().first(where: { $0.name == "beta" }) {
                 let okRunner = FakeRunner(box: commandBox, output: CommandOutput(exitCode: 0, stdout: "added 1 package", stderr: ""))
-                let updated = await model.performUpdate(betaApp, runner: okRunner, npmPath: "/fixture/bin/npm")
+                let updated = await model.performUpdate(betaApp, runner: okRunner, managerPath: "/fixture/bin/npm")
                 check("update runs the manager update for exactly that package",
                       updated && commandBox.commands.first?.executable == "/fixture/bin/npm"
                         && commandBox.commands.first?.arguments == ["install", "-g", "beta@latest"])
                 let failRunner = FakeRunner(box: commandBox, output: CommandOutput(exitCode: 1, stdout: "", stderr: "npm error code EACCES\npermission denied"))
-                let failedUpdate = await model.performUpdate(betaApp, runner: failRunner, npmPath: "/fixture/bin/npm")
+                let failedUpdate = await model.performUpdate(betaApp, runner: failRunner, managerPath: "/fixture/bin/npm")
                 check("a failing update keeps the old version and shows the output",
                       !failedUpdate && betaApp.version == "1.0.0"
                         && (model.updateFailure?.message.contains("EACCES") ?? false))
@@ -178,7 +178,7 @@ enum SelfTest {
                       model.removalPlan(for: betaNow) == ["/tmp/ph-self/bin/beta", "/tmp/ph-self/lib/node_modules/beta"])
                 let removeBox = CommandBox()
                 let removeRunner = FakeRunner(box: removeBox, output: CommandOutput(exitCode: 0, stdout: "removed 1 package", stderr: ""))
-                let removed = await model.performRemove(betaNow, runner: removeRunner, npmPath: "/fixture/bin/npm",
+                let removed = await model.performRemove(betaNow, runner: removeRunner, managerPath: "/fixture/bin/npm",
                                                         onSuccess: { context.delete(betaNow); try? context.save() })
                 check("removal runs the manager uninstall for exactly that package",
                       removed && removeBox.commands.first?.arguments == ["uninstall", "-g", "beta"])
@@ -215,7 +215,26 @@ enum SelfTest {
             check("stored shell rows reclassify as Homebrew on launch",
                   reclassified?.appKind == .brew && reclassified?.formula == "hello"
                     && reclassified?.version == "2.12.3" && reclassified?.isCore == false)
-            if let reclassified { context.delete(reclassified); try? context.save() }
+            if let helloApp = reclassified {
+                check("brew removal plan lists the Cellar dir and bin link",
+                      model.removalPlan(for: helloApp, among: apps())
+                        == ["/opt/homebrew/Cellar/hello/2.12.3", "/opt/homebrew/bin/hello"])
+                let brewBox = CommandBox()
+                let okBrew = FakeRunner(box: brewBox, output: CommandOutput(exitCode: 0, stdout: "ok", stderr: ""))
+                let updatedBrew = await model.performUpdate(helloApp, runner: okBrew, managerPath: "/fixture/bin/brew")
+                check("brew update runs brew upgrade for the formula",
+                      updatedBrew && brewBox.commands.first?.arguments == ["upgrade", "hello"]
+                        && brewBox.commands.first?.executable == "/fixture/bin/brew")
+                let uses = await model.fetchBrewUses(helloApp, runner: FakeRunner(
+                    box: brewBox, output: CommandOutput(exitCode: 0, stdout: "wget\ngit\n", stderr: "")))
+                check("brew uses names the dependents",
+                      uses == ["git", "wget"] && brewBox.commands.last?.arguments == ["uses", "--installed", "hello"])
+                let removedBrew = await model.performRemove(helloApp, runner: okBrew, managerPath: "/fixture/bin/brew",
+                                                             onSuccess: { context.delete(helloApp); try? context.save() })
+                check("brew removal runs brew uninstall and drops the row",
+                      removedBrew && brewBox.commands.last?.arguments == ["uninstall", "hello"]
+                        && apps().first { $0.name == "hello" } == nil)
+            }
 
             let savedPasteboard = NSPasteboard.general.string(forType: .string)
             if let betaApp = apps().first(where: { $0.name == "beta" }) {

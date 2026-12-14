@@ -48,6 +48,11 @@ enum SeedData {
                 entryType: .symlink, symlinkTarget: "/opt/homebrew/Cellar/git/2.48.1/bin/git",
                 version: "2.48.1", sizeBytes: 14_000_000, formula: "git"),
             ScannedApp(
+                name: "hello", kind: .brew,
+                path: "/opt/homebrew/bin/hello", sourceFolder: "/opt/homebrew/bin",
+                entryType: .symlink, symlinkTarget: "/opt/homebrew/Cellar/hello/2.12.3/bin/hello",
+                version: "2.12.3", sizeBytes: 193_300, formula: "hello"),
+            ScannedApp(
                 name: "brew", kind: .shell,
                 path: "/opt/homebrew/bin/brew", sourceFolder: "/opt/homebrew/bin",
                 entryType: .symlink, symlinkTarget: "/opt/homebrew/Homebrew/bin/brew",
@@ -98,10 +103,19 @@ enum SeedData {
         if ProcessInfo.processInfo.environment["APP_REMOVE_CONFIRM"] == "1" {
             model.selection = inserted.first { $0.name == "typescript" }?.uuid
             model.removeConfirmationUUID = model.selection
+        } else if ProcessInfo.processInfo.environment["APP_REMOVE_CONFIRM"] == "brew" {
+            // Brew twin: hello's dialog, with a fetched-looking
+            // dependents warning (wget depends on it in this fixture).
+            model.selection = inserted.first { $0.name == "hello" }?.uuid
+            model.removeConfirmationUUID = model.selection
+            model.removeUsesNames = ["wget"]
         }
         // Snapshot-only twin for the update confirmation (eslint is
         // seeded with a newer latest version available).
         if ProcessInfo.processInfo.environment["APP_UPDATE_CONFIRM"] == "1" {
+            model.updateConfirmationUUID = model.selection
+        } else if ProcessInfo.processInfo.environment["APP_UPDATE_CONFIRM"] == "brew" {
+            model.selection = inserted.first { $0.name == "git" }?.uuid
             model.updateConfirmationUUID = model.selection
         }
     }

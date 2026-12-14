@@ -630,7 +630,7 @@ Acceptance:
   shown command and the app rescans; Remove… shows the exact files,
   confirming removes the formula and its bin link, and the next scan
   shows no trace.
-Status: todo
+Status: done
 
 UX:
 - Flow: detail Actions "Update"/"Remove…" -> confirmation naming the

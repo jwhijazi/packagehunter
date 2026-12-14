@@ -68,7 +68,7 @@ struct AppDetail: View {
                     }
                 }
                 Section("Actions") {
-                    if app.appKind == .npm {
+                    if app.appKind == .npm || app.appKind == .brew {
                         if model.updatingUUID == app.uuid {
                             HStack(spacing: Space.sm) {
                                 ProgressView().controlSize(.small)
@@ -76,6 +76,11 @@ struct AppDetail: View {
                                 Spacer(minLength: Space.sm)
                                 Button("Cancel") { model.cancelUpdate() }
                             }
+                        } else if app.appKind == .brew {
+                            Button("Update") {
+                                model.requestUpdateConfirmation(app)
+                            }
+                            .help("Update \(app.formula) with Homebrew")
                         } else if app.updateAvailable {
                             Button("Update to \(app.latestVersion)") {
                                 model.requestUpdateConfirmation(app)
@@ -104,8 +109,15 @@ struct AppDetail: View {
                     Button("Check for Updates") { model.checkForUpdates(only: app) }
                         .disabled(app.appKind != .npm)
                         .help(app.appKind == .npm ? "Check this app for updates" : "Only npm apps can be checked here")
-                    if model.canRemove(app), app.appKind == .npm {
-                        if model.removingUUID == app.uuid {
+                    if model.canRemove(app), app.appKind == .npm || app.appKind == .brew {
+                        if model.preparingRemoveUUID == app.uuid {
+                            HStack(spacing: Space.sm) {
+                                ProgressView().controlSize(.small)
+                                Text("Checking dependents…")
+                                Spacer(minLength: Space.sm)
+                                Button("Cancel") { model.cancelRemovePrep() }
+                            }
+                        } else if model.removingUUID == app.uuid {
                             HStack(spacing: Space.sm) {
                                 ProgressView().controlSize(.small)
                                 Text("Removing \(app.name)…")
@@ -113,7 +125,7 @@ struct AppDetail: View {
                                 Button("Cancel") { model.cancelRemove() }
                             }
                         } else {
-                            Button("Remove…", role: .destructive) { model.removeConfirmationUUID = app.uuid }
+                            Button("Remove…", role: .destructive) { model.requestRemoveConfirmation(app) }
                                 .help("Remove \(app.name) completely")
                         }
                     }
@@ -161,7 +173,7 @@ struct AppDetail: View {
             } message: {
                 Text(removalMessage(for: app, dependents: dependents))
             }
-            .confirmationDialog("Update \(app.name) to \(app.latestVersion)?", isPresented: Binding(
+            .confirmationDialog(updateTitle(for: app), isPresented: Binding(
                 get: { model.updateConfirmationUUID == app.uuid },
                 set: { if !$0 { model.updateConfirmationUUID = nil } }
             ), titleVisibility: .visible) {
@@ -177,9 +189,19 @@ struct AppDetail: View {
         }
     }
 
+    private func updateTitle(for app: DiscoveredApp) -> String {
+        app.appKind == .brew ? "Update \(app.formula)?" : "Update \(app.name) to \(app.latestVersion)?"
+    }
+
     /// The exact command an update confirmation will run, named
     /// before anything executes — the update twin of the removal list.
     private func updateMessage(for app: DiscoveredApp) -> String {
+        if app.appKind == .brew {
+            if let brew = ManagerCommands.resolveBrew(home: URL(filePath: NSHomeDirectory()), sourceFolder: app.sourceFolder) {
+                return "This will run:\n\(ManagerCommands.brewUpdate(brew: brew, formula: app.formula).displayString)"
+            }
+            return "brew couldn't be found on this Mac, so \(app.name) can't be updated from here."
+        }
         let home = URL(filePath: NSHomeDirectory())
         if let npm = ManagerCommands.resolveNPM(home: home, sourceFolder: app.sourceFolder) {
             return "This will run:\n\(ManagerCommands.npmUpdate(npm: npm, package: app.name).displayString)"
@@ -188,11 +210,14 @@ struct AppDetail: View {
     }
 
     /// The confirmation's exact file list, plus any dependents a
-    /// removal would orphan — shown before anything runs.
+    /// removal would orphan — shown before anything runs. For npm
+    /// the dependents come from the found trees; for Homebrew from
+    /// `brew uses`, fetched when the confirmation was requested.
     private func removalMessage(for app: DiscoveredApp, dependents: [DiscoveredApp]) -> String {
-        var text = "This will remove:\n" + model.removalPlan(for: app).joined(separator: "\n")
-        if !dependents.isEmpty {
-            text += "\n\nAlso used by: \(dependents.map(\.name).joined(separator: ", ")). They may stop working."
+        var text = "This will remove:\n" + model.removalPlan(for: app, among: apps).joined(separator: "\n")
+        let blockers = app.appKind == .brew ? model.removeUsesNames : dependents.map(\.name)
+        if !blockers.isEmpty {
+            text += "\n\nAlso used by: \(blockers.joined(separator: ", ")). They may stop working."
         }
         return text
     }

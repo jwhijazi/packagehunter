@@ -63,6 +63,43 @@ public enum ManagerCommands {
         return nil
     }
 
+    /// Bring one Homebrew formula to its latest version. No
+    /// `@latest` dance exists or is needed: `brew upgrade` decides.
+    public static func brewUpdate(brew: String, formula: String) -> ManagerCommand {
+        ManagerCommand(executable: brew, arguments: ["upgrade", formula])
+    }
+
+    /// Remove one Homebrew formula through brew itself.
+    public static func brewRemove(brew: String, formula: String) -> ManagerCommand {
+        ManagerCommand(executable: brew, arguments: ["uninstall", formula])
+    }
+
+    /// Which installed formulae depend on this one — the Used By
+    /// warning shown before a brew removal is confirmed.
+    public static func brewUses(brew: String, formula: String) -> ManagerCommand {
+        ManagerCommand(executable: brew, arguments: ["uses", "--installed", formula])
+    }
+
+    /// Parse `brew uses --installed` output: one formula name per
+    /// line (whitespace-separated either way), sorted, de-duplicated.
+    public static func parseBrewUses(_ output: String) -> [String] {
+        Array(Set(output.split(whereSeparator: { $0.isWhitespace }).map(String.init)))
+            .sorted { $0.localizedStandardCompare($1) == .orderedAscending }
+    }
+
+    /// Find the `brew` executable the same way as npm: the sibling in
+    /// the app's own bin folder first, then the fixed prefixes.
+    public static func resolveBrew(home: URL, sourceFolder: String) -> String? {
+        let fm = FileManager.default
+        let sibling = "\(sourceFolder)/brew"
+        if fm.isExecutableFile(atPath: sibling) { return sibling }
+        for candidate in ["/opt/homebrew/bin/brew", "/usr/local/bin/brew",
+                          home.appending(path: ".linuxbrew/bin/brew").path] {
+            if fm.isExecutableFile(atPath: candidate) { return candidate }
+        }
+        return nil
+    }
+
     /// The package folder an npm entry belongs to, derived from any
     /// path inside it (a bin symlink's target, say). Used to list the
     /// exact files a removal will delete, before anything runs.

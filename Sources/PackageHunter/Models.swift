@@ -407,17 +407,40 @@ final class AppModel {
     var updateFailure: (uuid: UUID, message: String)?
     private var updateTask: Task<Void, Never>?
 
+    /// The executable that manages this app (npm or brew), resolved
+    /// from the app's own folder first — never the process PATH.
+    func managerPath(for app: DiscoveredApp) -> String? {
+        let home = URL(filePath: NSHomeDirectory())
+        switch app.appKind {
+        case .npm: return ManagerCommands.resolveNPM(home: home, sourceFolder: app.sourceFolder)
+        case .brew: return ManagerCommands.resolveBrew(home: home, sourceFolder: app.sourceFolder)
+        case .shell, .swift: return nil
+        }
+    }
+
+    func updateCommand(for app: DiscoveredApp, managerPath: String) -> ManagerCommand {
+        app.appKind == .brew
+            ? ManagerCommands.brewUpdate(brew: managerPath, formula: app.formula)
+            : ManagerCommands.npmUpdate(npm: managerPath, package: app.name)
+    }
+
+    func removeCommand(for app: DiscoveredApp, managerPath: String) -> ManagerCommand {
+        app.appKind == .brew
+            ? ManagerCommands.brewRemove(brew: managerPath, formula: app.formula)
+            : ManagerCommands.npmRemove(npm: managerPath, package: app.name)
+    }
+
     /// Update one npm app to its latest version through npm itself,
     /// then rescan so the new version (and cleared update state) show.
     /// Core apps may be updated; only removal is blocked for them.
     func updateApp(_ app: DiscoveredApp) {
-        guard app.appKind == .npm, updatingUUID == nil else { return }
-        guard let npmPath = ManagerCommands.resolveNPM(home: URL(filePath: NSHomeDirectory()), sourceFolder: app.sourceFolder) else {
-            updateFailure = (app.uuid, "Couldn't find npm to update \(app.name).")
+        guard app.appKind == .npm || app.appKind == .brew, updatingUUID == nil else { return }
+        guard let managerPath = managerPath(for: app) else {
+            updateFailure = (app.uuid, "Couldn't find \(app.appKind == .brew ? "brew" : "npm") to update \(app.name).")
             return
         }
         updateTask = Task { @MainActor in
-            if await self.performUpdate(app, runner: ProcessCommandRunner(), npmPath: npmPath) {
+            if await self.performUpdate(app, runner: ProcessCommandRunner(), managerPath: managerPath) {
                 self.scanNow()
             }
         }
@@ -430,7 +453,7 @@ final class AppModel {
     /// Updating always asks first (like removal asks): the button
     /// only arms the confirmation; `confirmUpdate` runs it.
     func requestUpdateConfirmation(_ app: DiscoveredApp) {
-        guard app.appKind == .npm, app.updateAvailable else { return }
+        guard (app.appKind == .npm && app.updateAvailable) || app.appKind == .brew else { return }
         updateConfirmationUUID = app.uuid
     }
 
@@ -442,11 +465,11 @@ final class AppModel {
     /// One update attempt behind the `CommandRunning` seam. Returns
     /// false (and records the failure for the detail pane) when the
     /// manager exits non-zero or cannot be run; the app is unchanged.
-    func performUpdate(_ app: DiscoveredApp, runner: any CommandRunning, npmPath: String) async -> Bool {
-        guard app.appKind == .npm, updatingUUID == nil else { return false }
+    func performUpdate(_ app: DiscoveredApp, runner: any CommandRunning, managerPath: String) async -> Bool {
+        guard app.appKind == .npm || app.appKind == .brew, updatingUUID == nil else { return false }
         updatingUUID = app.uuid
         if updateFailure?.uuid == app.uuid { updateFailure = nil }
-        let command = ManagerCommands.npmUpdate(npm: npmPath, package: app.name)
+        let command = updateCommand(for: app, managerPath: managerPath)
         do {
             let output = try await runner.run(command)
             updatingUUID = nil
@@ -471,31 +494,85 @@ final class AppModel {
     var removeFailure: (uuid: UUID, message: String)?
     private var removeTask: Task<Void, Never>?
 
-    /// The exact files removing this app deletes: its package folder
-    /// and its bin link — never shared caches or other packages.
-    /// Empty for Core and non-npm apps, which can never be removed here.
-    func removalPlan(for app: DiscoveredApp) -> [String] {
-        guard canRemove(app), app.appKind == .npm else { return [] }
+    /// The exact files removing this app deletes — never shared
+    /// caches or other packages. Empty for Core and unmanaged apps,
+    /// which can never be removed here. For Homebrew the plan is the
+    /// formula's Cellar directory plus every bin link for it.
+    func removalPlan(for app: DiscoveredApp, among apps: [DiscoveredApp] = []) -> [String] {
+        guard canRemove(app) else { return [] }
         var files: [String] = []
-        let probePath = app.symlinkTarget.isEmpty ? app.path : app.symlinkTarget
-        if let folder = ManagerCommands.packageFolder(forPath: probePath) {
-            files.append(folder)
-        }
-        if app.entryKind == .symlink {
-            files.append(app.path)
+        switch app.appKind {
+        case .npm:
+            let probePath = app.symlinkTarget.isEmpty ? app.path : app.symlinkTarget
+            if let folder = ManagerCommands.packageFolder(forPath: probePath) {
+                files.append(folder)
+            }
+            if app.entryKind == .symlink {
+                files.append(app.path)
+            }
+        case .brew:
+            let target = app.symlinkTarget.isEmpty ? app.path : app.symlinkTarget
+            if let info = BrewClassifier.classify(resolvedPath: target) {
+                files.append(info.cellarPath)
+            }
+            files.append(contentsOf: apps.filter { $0.formula == app.formula }.map(\.path))
+            if !apps.contains(where: { $0.uuid == app.uuid }) {
+                files.append(app.path)
+            }
+        case .shell, .swift:
+            return []
         }
         return Array(Set(files)).sorted()
     }
 
+    /// Names of installed formulae that depend on this brew formula
+    /// (`brew uses --installed`), fetched when the removal
+    /// confirmation is requested so its warning is current.
+    func fetchBrewUses(_ app: DiscoveredApp, runner: any CommandRunning) async -> [String] {
+        guard app.appKind == .brew, let brewPath = managerPath(for: app) else { return [] }
+        let command = ManagerCommands.brewUses(brew: brewPath, formula: app.formula)
+        guard let output = try? await runner.run(command), output.exitCode == 0 else { return [] }
+        return ManagerCommands.parseBrewUses(output.stdout)
+    }
+
+    var preparingRemoveUUID: UUID?
+    var removeUsesNames: [String] = []
+    private var removePrepTask: Task<Void, Never>?
+
+    /// Arm the removal confirmation. For Homebrew, `brew uses` runs
+    /// first (behind the button's spinner) so the dialog can warn
+    /// about dependents with current data.
+    func requestRemoveConfirmation(_ app: DiscoveredApp) {
+        guard canRemove(app), app.appKind == .npm || app.appKind == .brew else { return }
+        if app.appKind == .brew {
+            preparingRemoveUUID = app.uuid
+            removePrepTask = Task { @MainActor in
+                let names = await self.fetchBrewUses(app, runner: ProcessCommandRunner())
+                self.preparingRemoveUUID = nil
+                guard !Task.isCancelled else { return }
+                self.removeUsesNames = names
+                self.removeConfirmationUUID = app.uuid
+            }
+        } else {
+            removeUsesNames = []
+            removeConfirmationUUID = app.uuid
+        }
+    }
+
+    func cancelRemovePrep() {
+        removePrepTask?.cancel()
+        preparingRemoveUUID = nil
+    }
+
     func removeApp(_ app: DiscoveredApp) {
-        guard canRemove(app), app.appKind == .npm else { return }
+        guard canRemove(app), app.appKind == .npm || app.appKind == .brew else { return }
         removeConfirmationUUID = nil
-        guard let npmPath = ManagerCommands.resolveNPM(home: URL(filePath: NSHomeDirectory()), sourceFolder: app.sourceFolder) else {
-            removeFailure = (app.uuid, "Couldn't find npm to remove \(app.name).")
+        guard let managerPath = managerPath(for: app) else {
+            removeFailure = (app.uuid, "Couldn't find \(app.appKind == .brew ? "brew" : "npm") to remove \(app.name).")
             return
         }
         removeTask = Task { @MainActor in
-            if await self.performRemove(app, runner: ProcessCommandRunner(), npmPath: npmPath, onSuccess: { self.scanNow() }) {
+            if await self.performRemove(app, runner: ProcessCommandRunner(), managerPath: managerPath, onSuccess: { self.scanNow() }) {
                 // performRemove already handed off to the rescan.
             }
         }
@@ -508,12 +585,12 @@ final class AppModel {
     /// One removal attempt behind the `CommandRunning` seam. On
     /// success the injected `onSuccess` runs (the UI rescans, which
     /// drops the row; tests delete the fixture row instead).
-    func performRemove(_ app: DiscoveredApp, runner: any CommandRunning, npmPath: String,
+    func performRemove(_ app: DiscoveredApp, runner: any CommandRunning, managerPath: String,
                        onSuccess: () async -> Void = {}) async -> Bool {
-        guard canRemove(app), app.appKind == .npm, removingUUID == nil else { return false }
+        guard canRemove(app), app.appKind == .npm || app.appKind == .brew, removingUUID == nil else { return false }
         removingUUID = app.uuid
         if removeFailure?.uuid == app.uuid { removeFailure = nil }
-        let command = ManagerCommands.npmRemove(npm: npmPath, package: app.name)
+        let command = removeCommand(for: app, managerPath: managerPath)
         do {
             let output = try await runner.run(command)
             removingUUID = nil
