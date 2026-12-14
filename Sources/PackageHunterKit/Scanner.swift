@@ -54,11 +54,14 @@ public struct ScannedApp: Codable, Sendable, Equatable {
     public var sizeBytes: Int64
     public var dependencies: [DependencyNode]
     public var runtimeRequirement: String
+    /// True for foundation tools (brew, node, npm, …) that must never
+    /// be offered removal. See `CoreClassifier`.
+    public var isCore: Bool
 
     public init(name: String, kind: AppKind, path: String, sourceFolder: String,
                 entryType: EntryType, symlinkTarget: String = "", version: String = "—",
                 sizeBytes: Int64 = 0, dependencies: [DependencyNode] = [],
-                runtimeRequirement: String = "") {
+                runtimeRequirement: String = "", isCore: Bool = false) {
         self.name = name
         self.kind = kind
         self.path = path
@@ -69,6 +72,7 @@ public struct ScannedApp: Codable, Sendable, Equatable {
         self.sizeBytes = sizeBytes
         self.dependencies = dependencies
         self.runtimeRequirement = runtimeRequirement
+        self.isCore = isCore
     }
 }
 
@@ -249,17 +253,19 @@ public struct FolderScanner: Sendable {
             }
         }
 
+        let symlinkTarget = isSymlink ? resolved.path : ""
         return ScannedApp(
             name: name,
             kind: kind,
             path: entry.path,
             sourceFolder: folder.url.path,
             entryType: entryType,
-            symlinkTarget: isSymlink ? resolved.path : "",
+            symlinkTarget: symlinkTarget,
             version: version,
             sizeBytes: sizeBytes,
             dependencies: dependencies,
-            runtimeRequirement: runtimeRequirement
+            runtimeRequirement: runtimeRequirement,
+            isCore: CoreClassifier.isCore(name: name, kind: kind, sourceFolder: folder.url.path, symlinkTarget: symlinkTarget)
         )
     }
 

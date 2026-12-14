@@ -200,6 +200,61 @@ func symlinkChain() {
     #expect(result.apps.first?.sizeBytes == 10)
 }
 
+@Test("Core marking: foundation names in manager locations only")
+func coreMarking() {
+    let fx = Fixture()
+    defer { fx.cleanup() }
+    // Manager-owned locations.
+    fx.write("homebrew/bin/brew", "#!/bin/bash\n", executable: true)
+    fx.write("homebrew/bin/git", "git", executable: true)
+    fx.write("homebrew/bin/openssl", "ssl", executable: true)
+    fx.write("homebrew/bin/swiftformat", "fmt", executable: true)
+    // A personal script with a foundation name, outside any manager folder.
+    fx.write("personal/bin/git", "#!/bin/sh\necho mine\n", executable: true)
+    fx.write("personal/bin/node", "not the runtime", executable: true)
+    // fnm-managed node + npm (npm via its node_modules symlink).
+    fx.write("fnm/node-versions/v22/installation/bin/node", "node", executable: true)
+    fx.write("fnm/node-versions/v22/installation/lib/node_modules/npm/package.json", #"{"name":"npm","version":"11.0.0"}"#)
+    fx.write("fnm/node-versions/v22/installation/lib/node_modules/npm/bin/npm-cli.js", "run", executable: true)
+    fx.link("fnm/node-versions/v22/installation/bin/npm",
+            to: fx.url("fnm/node-versions/v22/installation/lib/node_modules/npm/bin/npm-cli.js").path)
+    // Homebrew-python behind a plain ~/.local/bin link (Cellar target).
+    fx.write("Cellar/python@3.15/3.15.0/bin/python3.15", "py", executable: true)
+    fx.link("local/bin/python3.15", to: fx.url("Cellar/python@3.15/3.15.0/bin/python3.15").path)
+    fx.write("swiftbin/swiftformat", "fmt", executable: true)
+
+    let homebrewBin = ScanFolder(url: fx.url("homebrew/bin"))
+    let result = FolderScanner(folders: [
+        homebrewBin,
+        ScanFolder(url: fx.url("personal/bin")),
+        ScanFolder(url: fx.url("fnm/node-versions/v22/installation/bin")),
+        ScanFolder(url: fx.url("local/bin")),
+        ScanFolder(url: fx.url("swiftbin"), isSwiftBin: true),
+    ]).scan()
+    // Entry paths come back canonicalized (/private/var), so match on
+    // name plus the fixture folder suffix instead of full paths.
+    func core(_ relative: String) -> Bool? {
+        let folder = (relative as NSString).deletingLastPathComponent
+        let file = (relative as NSString).lastPathComponent
+        return result.apps.first { $0.name == file && $0.sourceFolder.hasSuffix(folder) }?.isCore
+    }
+    #expect(core("homebrew/bin/brew") == true)
+    #expect(core("homebrew/bin/git") == true)
+    #expect(core("homebrew/bin/openssl") == true)
+    #expect(core("homebrew/bin/swiftformat") == false)
+    #expect(core("personal/bin/git") == false)
+    #expect(core("personal/bin/node") == false)
+    #expect(core("fnm/node-versions/v22/installation/bin/node") == true)
+    #expect(core("fnm/node-versions/v22/installation/bin/npm") == true)
+    #expect(core("local/bin/python3.15") == true)
+    #expect(core("swiftbin/swiftformat") == false)
+
+    // The pure classifier agrees, including the python3.x spelling.
+    #expect(CoreClassifier.isCore(name: "python3.15", kind: .shell, sourceFolder: "/opt/homebrew/bin", symlinkTarget: ""))
+    #expect(!CoreClassifier.isCore(name: "python3x", kind: .shell, sourceFolder: "/opt/homebrew/bin", symlinkTarget: ""))
+    #expect(!CoreClassifier.isCore(name: "git", kind: .shell, sourceFolder: "/Users/jalal/bin", symlinkTarget: ""))
+}
+
 @Test("Known folders include fnm installs, exclude Apple system folders, skip missing ones")
 func knownFolders() {
     let fx = Fixture()
