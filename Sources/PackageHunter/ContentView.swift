@@ -102,6 +102,12 @@ struct AppList: View {
                         Button("Clear Search") { searchText = "" }
                             .buttonStyle(.borderedProminent)
                     }
+                } else if page == .favorites {
+                    ContentUnavailableView {
+                        Label("No Favorites", systemImage: page.symbol)
+                    } description: {
+                        Text("Star an app to pin it here.")
+                    }
                 } else if model.sourceFolderFilter != nil {
                     ContentUnavailableView {
                         Label("No Apps in This Folder", systemImage: "folder")
@@ -147,6 +153,7 @@ struct AppList: View {
 }
 
 struct AppRow: View {
+    @Environment(AppModel.self) private var model
     let app: DiscoveredApp
 
     var body: some View {
@@ -160,11 +167,13 @@ struct AppRow: View {
                     .foregroundStyle(.secondary)
             }
             Spacer(minLength: Space.sm)
-            if app.isStarred {
-                Image(systemName: "star.fill")
-                    .foregroundStyle(Palette.accentText)
-                    .accessibilityLabel("Favorite")
+            Button { model.toggleFavorite(app) } label: {
+                Image(systemName: app.isStarred ? "star.fill" : "star")
             }
+            .buttonStyle(.borderless)
+            .foregroundStyle(Palette.accentText)
+            .help(app.isStarred ? "Remove from Favorites" : "Add to Favorites")
+            .accessibilityLabel(app.isStarred ? "Remove from Favorites" : "Add to Favorites")
         }
     }
 }
@@ -218,6 +227,11 @@ struct AppDetail: View {
                     }
                     if !app.runtimeRequirement.isEmpty {
                         LabeledContent("Needs") { Text(app.runtimeRequirement) }
+                    }
+                }
+                Section("Actions") {
+                    Button(app.isStarred ? "Remove from Favorites" : "Add to Favorites") {
+                        model.toggleFavorite(app)
                     }
                 }
                 Section("Dependencies") {

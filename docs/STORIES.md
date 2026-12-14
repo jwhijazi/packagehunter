@@ -352,7 +352,7 @@ UX:
   page "Favorites"
 - Access: star buttons carry full labels (not just the glyph);
   VoiceOver reads "typescript, npm, Favorite" state
-Status: todo
+Status: done
 
 ### S-012 Sort the list
 As the user, I sort apps by name, Kind, or Size on Disk so the biggest

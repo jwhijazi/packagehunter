@@ -75,13 +75,14 @@ final class DiscoveredApp {
 
 /// The sidebar pages. Snapshot mode walks through every case.
 enum SidebarItem: String, CaseIterable, Identifiable {
-    case all, npm, shell, swift
+    case all, favorites, npm, shell, swift
 
     var id: String { rawValue }
 
     var title: String {
         switch self {
         case .all: "All Apps"
+        case .favorites: "Favorites"
         case .npm: AppKind.npm.label
         case .shell: AppKind.shell.label
         case .swift: AppKind.swift.label
@@ -91,16 +92,17 @@ enum SidebarItem: String, CaseIterable, Identifiable {
     var symbol: String {
         switch self {
         case .all: "tray"
+        case .favorites: "star"
         case .npm: "shippingbox"
         case .shell: "terminal"
         case .swift: "swift"
         }
     }
 
-    /// The Kind this page lists, or nil for All Apps.
+    /// The Kind this page lists, or nil for All Apps and Favorites.
     var kind: AppKind? {
         switch self {
-        case .all: nil
+        case .all, .favorites: nil
         case .npm: .npm
         case .shell: .shell
         case .swift: .swift
@@ -211,7 +213,9 @@ final class AppModel {
     /// pages, search, and (later) sorting and favorites agree.
     func visibleApps(from apps: [DiscoveredApp], page: SidebarItem, searchText: String) -> [DiscoveredApp] {
         var result = apps
-        if let kind = page.kind {
+        if page == .favorites {
+            result = result.filter(\.isStarred)
+        } else if let kind = page.kind {
             result = result.filter { $0.appKind == kind }
         }
         if let folder = sourceFolderFilter {
@@ -222,6 +226,11 @@ final class AppModel {
             result = result.filter { $0.name.localizedCaseInsensitiveContains(query) }
         }
         return result
+    }
+
+    func toggleFavorite(_ app: DiscoveredApp) {
+        app.isStarred.toggle()
+        try? container.mainContext.save()
     }
 
     func insertScanned(_ scanned: ScannedApp) {

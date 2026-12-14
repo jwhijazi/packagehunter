@@ -62,6 +62,13 @@ enum SelfTest {
             model.replaceAll(with: [alpha, beta])
             check("a rescan keeps the star on apps that remain",
                   apps().first { $0.name == "alpha" }?.isStarred == true)
+            check("the Favorites page lists exactly the starred apps",
+                  model.visibleApps(from: apps(), page: .favorites, searchText: "").map(\.name) == ["alpha"])
+            if let betaApp = apps().first(where: { $0.name == "beta" }) {
+                model.toggleFavorite(betaApp)
+            }
+            check("starring from the model lands on the Favorites page",
+                  model.visibleApps(from: apps(), page: .favorites, searchText: "").map(\.name).sorted() == ["alpha", "beta"])
 
             model.replaceAll(with: [beta])
             check("a rescan drops apps that are gone", apps().map(\.name) == ["beta"])
