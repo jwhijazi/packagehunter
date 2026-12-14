@@ -1,0 +1,144 @@
+import Foundation
+
+/// One manager invocation: an executable and its arguments, nothing
+/// more. Built by `ManagerCommands`, run by a `CommandRunning`.
+public struct ManagerCommand: Sendable, Equatable {
+    public var executable: String
+    public var arguments: [String]
+
+    public init(executable: String, arguments: [String]) {
+        self.executable = executable
+        self.arguments = arguments
+    }
+
+    /// The command as a shell would run it, for messages and failures.
+    public var displayString: String {
+        ([executable] + arguments).map { argument in
+            argument.contains(" ") ? "'\(argument)'" : argument
+        }.joined(separator: " ")
+    }
+}
+
+public enum ManagerCommands {
+    /// Bring one npm package to the registry's latest version.
+    /// `install -g <pkg>@latest`, not `update -g`: update respects the
+    /// installed semver range and would not cross uuid 8.x → 14.x,
+    /// while `@latest` always lands on dist-tags.latest (checked by
+    /// S-018). Globals have no dependencies of their own to disturb.
+    public static func npmUpdate(npm: String, package: String) -> ManagerCommand {
+        ManagerCommand(executable: npm, arguments: ["install", "-g", "\(package)@latest"])
+    }
+
+    /// Remove one npm package and its bin links through npm itself, so
+    /// npm owns the cleanup (the app never deletes files by hand).
+    public static func npmRemove(npm: String, package: String) -> ManagerCommand {
+        ManagerCommand(executable: npm, arguments: ["uninstall", "-g", package])
+    }
+
+    /// Find the `npm` executable for a package found in `sourceFolder`.
+    /// A Finder-launched app inherits no shell PATH, so resolution is
+    /// by known locations: the sibling `npm` in the same bin folder
+    /// first (fnm/Homebrew installs carry their own), then other
+    /// version-manager installs under `home`, then fixed prefixes.
+    public static func resolveNPM(home: URL, sourceFolder: String) -> String? {
+        let fm = FileManager.default
+        func executable(_ path: String) -> String? {
+            fm.isExecutableFile(atPath: path) ? path : nil
+        }
+        if let sibling = executable("\(sourceFolder)/npm") { return sibling }
+        for versionsRoot in [".local/share/fnm/node-versions", ".nvm/versions/node"] {
+            let root = home.appending(path: versionsRoot, directoryHint: .isDirectory)
+            guard let versions = try? fm.contentsOfDirectory(at: root, includingPropertiesForKeys: nil) else { continue }
+            for version in versions.sorted(by: { $0.path > $1.path }) {
+                for tail in ["installation/bin/npm", "bin/npm"] {
+                    if let found = executable(version.appending(path: tail).path) { return found }
+                }
+            }
+        }
+        for candidate in ["/opt/homebrew/bin/npm", "/usr/local/bin/npm",
+                          home.appending(path: ".npm-global/bin/npm").path,
+                          home.appending(path: ".volta/bin/npm").path] {
+            if let found = executable(candidate) { return found }
+        }
+        return nil
+    }
+
+    /// The package folder an npm entry belongs to, derived from any
+    /// path inside it (a bin symlink's target, say). Used to list the
+    /// exact files a removal will delete, before anything runs.
+    public static func packageFolder(forPath path: String) -> String? {
+        FolderScanner.npmPackage(in: path)?.folder.path
+    }
+}
+
+/// Every dependency name in a tree, at every depth — the set `Used By`
+/// (S-020) matches a package name against.
+public func flattenDependencyNames(_ nodes: [DependencyNode]) -> Set<String> {
+    var names = Set<String>()
+    for node in nodes {
+        names.insert(node.name)
+        names.formUnion(flattenDependencyNames(node.children))
+    }
+    return names
+}
+
+public struct CommandOutput: Sendable, Equatable {
+    public var exitCode: Int32
+    public var stdout: String
+    public var stderr: String
+
+    public init(exitCode: Int32, stdout: String, stderr: String) {
+        self.exitCode = exitCode
+        self.stdout = stdout
+        self.stderr = stderr
+    }
+
+    /// The last few non-empty lines of combined output, for inline
+    /// failure messages that stay readable.
+    public var lastLines: String {
+        let lines = (stdout + "\n" + stderr)
+            .split(separator: "\n", omittingEmptySubsequences: true)
+            .map(String.init)
+        return lines.suffix(5).joined(separator: "\n")
+    }
+}
+
+/// The seam between the app and manager processes. Production runs a
+/// real `Process`; tests inject a fake that records commands.
+public protocol CommandRunning: Sendable {
+    func run(_ command: ManagerCommand) async throws -> CommandOutput
+}
+
+public struct ProcessCommandRunner: CommandRunning {
+    public init() {}
+
+    public func run(_ command: ManagerCommand) async throws -> CommandOutput {
+        let process = Process()
+        process.executableURL = URL(filePath: command.executable)
+        process.arguments = command.arguments
+        let stdoutPipe = Pipe()
+        let stderrPipe = Pipe()
+        process.standardOutput = stdoutPipe
+        process.standardError = stderrPipe
+        return try await withTaskCancellationHandler {
+            try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<CommandOutput, Error>) in
+                process.terminationHandler = { finished in
+                    let stdoutData = stdoutPipe.fileHandleForReading.readDataToEndOfFile()
+                    let stderrData = stderrPipe.fileHandleForReading.readDataToEndOfFile()
+                    continuation.resume(returning: CommandOutput(
+                        exitCode: finished.terminationStatus,
+                        stdout: String(decoding: stdoutData, as: UTF8.self),
+                        stderr: String(decoding: stderrData, as: UTF8.self)
+                    ))
+                }
+                do {
+                    try process.run()
+                } catch {
+                    continuation.resume(throwing: error)
+                }
+            }
+        } onCancel: {
+            if process.isRunning { process.terminate() }
+        }
+    }
+}

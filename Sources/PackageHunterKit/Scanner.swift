@@ -196,7 +196,7 @@ public struct FolderScanner: Sendable {
             if !executable && !isSymlink { return nil }
         }
 
-        let npmPackage = npmPackage(in: resolved.path)
+        let npmPackage = Self.npmPackage(in: resolved.path)
         let kind: AppKind
         if folder.isSwiftBin {
             kind = .swift
@@ -289,7 +289,7 @@ public struct FolderScanner: Sendable {
 
     /// If `path` passes through a `node_modules` folder, the package it
     /// belongs to: `.../node_modules/<name>` or `.../node_modules/@scope/<name>`.
-    func npmPackage(in path: String) -> (name: String, folder: URL)? {
+    static func npmPackage(in path: String) -> (name: String, folder: URL)? {
         let components = path.split(separator: "/").map(String.init)
         guard let index = components.lastIndex(of: "node_modules"),
               index + 1 < components.count else { return nil }
