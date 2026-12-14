@@ -77,6 +77,11 @@ enum SeedData {
         try? context.save()
         // One favorite, so the Favorites page snapshots non-empty.
         inserted.first { $0.name == "typescript" }?.isStarred = true
+        // One checked app with an update available, as a check leaves it.
+        if let eslint = inserted.first(where: { $0.name == "eslint" }) {
+            eslint.latestVersion = "9.16.0"
+            eslint.lastCheckedAt = .now
+        }
         try? context.save()
         // Land on the app with a dependency tree, so detail snapshots
         // show the whole inspect story at once.

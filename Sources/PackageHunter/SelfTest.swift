@@ -2,6 +2,20 @@ import AppKit
 import SwiftData
 import PackageHunterKit
 
+/// Fixture registries for the update-check self-tests: one answers,
+/// one is unreachable. No network in self-tests.
+private struct LatestFetcher: RegistryFetching {
+    func registryData(package: String) async throws -> Data {
+        Data(#"{"dist-tags":{"latest":"9.9.9"}}"#.utf8)
+    }
+}
+
+private struct FailingFetcher: RegistryFetching {
+    func registryData(package: String) async throws -> Data {
+        throw VersionCheckError.offline
+    }
+}
+
 /// Self-test for agents: runs the app's real functions on a test store,
 /// prints PASS or FAIL per check, and quits with exit code 0 or 1.
 ///   APP_STORE=/tmp/PackageHunter-self.store ~/Applications/PackageHunter.app/Contents/MacOS/PackageHunter --selftest
@@ -81,6 +95,19 @@ enum SelfTest {
             }
             check("starring from the model lands on the Favorites page",
                   model.visibleApps(from: apps(), page: .favorites, searchText: "").map(\.name).sorted() == ["alpha", "beta"])
+
+            await model.performCheck(checker: VersionChecker(fetcher: LatestFetcher()))
+            let checkedBeta = apps().first { $0.name == "beta" }
+            check("a check fills the latest version for npm apps only",
+                  checkedBeta?.latestVersion == "9.9.9"
+                    && (apps().first { $0.name == "alpha" }?.latestVersion ?? "x").isEmpty)
+            check("a newer latest marks the app update-available", checkedBeta?.updateAvailable == true)
+            if let betaUUID = checkedBeta?.uuid {
+                await model.performCheck(checker: VersionChecker(fetcher: FailingFetcher()), onlyUUID: betaUUID, force: true)
+            }
+            check("a failed check keeps the old latest and reports inline",
+                  apps().first { $0.name == "beta" }?.latestVersion == "9.9.9"
+                    && model.scanErrorLines.contains("Couldn't check for updates"))
 
             model.replaceAll(with: [beta])
             check("a rescan drops apps that are gone", apps().map(\.name) == ["beta"])

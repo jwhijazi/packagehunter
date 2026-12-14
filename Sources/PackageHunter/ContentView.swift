@@ -77,6 +77,16 @@ struct AppList: View {
                 }
                 .accessibilityLabel("Showing only apps from \(folder)")
             }
+            if model.isCheckingUpdates {
+                HStack(spacing: Space.sm) {
+                    ProgressView().controlSize(.small)
+                    Text("Checking… \(model.checkDoneCount) of \(model.checkTotalCount)")
+                        .foregroundStyle(.secondary)
+                    Spacer(minLength: Space.sm)
+                    Button("Cancel") { model.cancelUpdateCheck() }
+                }
+                .padding(.vertical, Space.xs)
+            }
             if model.isScanning {
                 HStack(spacing: Space.sm) {
                     ProgressView().controlSize(.small)
@@ -170,6 +180,11 @@ struct AppList: View {
                 .accessibilityLabel("Sort apps")
             }
             ToolbarItem {
+                Button("Check for Updates", systemImage: "arrow.down.circle") { model.checkForUpdates() }
+                    .help("Check for updates for npm apps")
+                    .disabled(model.isCheckingUpdates || model.isScanning)
+            }
+            ToolbarItem {
                 Button("Scan Now", systemImage: "arrow.clockwise") { model.scanNow() }
                     .help("Scan the known folders for apps (⌘R)")
                     .disabled(model.isScanning)
@@ -188,10 +203,19 @@ struct AppRow: View {
                 .foregroundStyle(Palette.accentText)
             VStack(alignment: .leading, spacing: Space.xs) {
                 Text(app.name)
-                Text(app.appKind.label)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+                HStack(spacing: Space.xs) {
+                    Text(app.appKind.label)
+                    if app.updateAvailable {
+                        Text("·")
+                        Text("Update Available")
+                            .foregroundStyle(Palette.accentText)
+                            .fontWeight(.semibold)
+                    }
+                }
+                .font(.caption)
+                .foregroundStyle(.secondary)
             }
+            .accessibilityLabel("\(app.name), \(app.appKind.label)\(app.updateAvailable ? ", Update Available" : "")")
             Spacer(minLength: Space.sm)
             Button { model.toggleFavorite(app) } label: {
                 Image(systemName: app.isStarred ? "star.fill" : "star")
@@ -244,6 +268,14 @@ struct AppDetail: View {
                             .foregroundStyle(.secondary)
                     }
                     LabeledContent("Version") { Text(app.version) }
+                    LabeledContent("Latest Version") {
+                        Text(app.latestVersion.isEmpty ? "Not checked" : app.latestVersion)
+                    }
+                    if app.updateAvailable {
+                        Label("Update Available", systemImage: "arrow.up.circle")
+                            .font(.caption)
+                            .foregroundStyle(Palette.accentText)
+                    }
                     LabeledContent("Size on Disk") {
                         if app.sizeBytes > 0 {
                             Text(ByteCountFormatter.string(fromByteCount: app.sizeBytes, countStyle: .file))
@@ -264,6 +296,9 @@ struct AppDetail: View {
                     Button("Copy Path") { model.copyPath(app) }
                         .help("Copy the app's path (⌥⌘C)")
                         .keyboardShortcut("c", modifiers: [.option, .command])
+                    Button("Check for Updates") { model.checkForUpdates(only: app) }
+                        .disabled(app.appKind != .npm)
+                        .help(app.appKind == .npm ? "Check this app for updates" : "Only npm apps can be checked here")
                 }
                 Section("Dependencies") {
                     dependencyRows(app.dependencyTree, depth: 0)

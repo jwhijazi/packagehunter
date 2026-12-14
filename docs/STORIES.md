@@ -441,7 +441,7 @@ Acceptance:
 - [manual] On this Mac, Check for Updates fills Latest Version for the
   fnm npm globals, and a second press within the hour reuses the cached
   answer.
-Status: todo
+Status: done
 
 UX:
 - Flow: toolbar/menu "Check for Updates" -> progress words

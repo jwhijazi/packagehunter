@@ -16,6 +16,9 @@ final class DiscoveredApp {
     var entryType: String = EntryType.binary.rawValue
     var symlinkTarget: String = ""
     var version: String = "—"
+    /// Empty until an update check (S-018) has asked the registry.
+    var latestVersion: String = ""
+    var lastCheckedAt: Date?
     var sizeBytes: Int64 = 0
     var dependenciesJSON: String = "[]"
     var runtimeRequirement: String = ""
@@ -58,6 +61,13 @@ final class DiscoveredApp {
         guard let data = dependenciesJSON.data(using: .utf8),
               let decoded = try? JSONDecoder().decode([DependencyNode].self, from: data) else { return [] }
         return decoded
+    }
+
+    var updateAvailable: Bool {
+        guard !latestVersion.isEmpty, version != "—",
+              let latest = Semver(string: latestVersion),
+              let installed = Semver(string: version) else { return false }
+        return latest > installed
     }
 
     var isBrokenSymlink: Bool {
@@ -143,6 +153,11 @@ final class AppModel {
     /// When set (from a detail pane's Source Folder), the list shows
     /// only that folder's apps until cleared.
     var sourceFolderFilter: String?
+    /// Update-check progress for the list header (S-018).
+    var isCheckingUpdates = false
+    var checkDoneCount = 0
+    var checkTotalCount = 0
+    private var checkTask: Task<Void, Never>?
     /// The stored sort choice. APP_SORT overrides it for snapshots.
     var sortOrder: SortOrder = SortOrder(rawValue: ProcessInfo.processInfo.environment["APP_SORT"] ?? "") ?? SortOrder(rawValue: UserDefaults.standard.string(forKey: "sort.order") ?? "") ?? .name {
         didSet { UserDefaults.standard.set(sortOrder.rawValue, forKey: "sort.order") }
@@ -271,6 +286,71 @@ final class AppModel {
                     : $0.name.localizedStandardCompare($1.name) == .orderedAscending
             }
         }
+    }
+
+    // MARK: - Update checks (S-018)
+
+    func checkForUpdates(only app: DiscoveredApp? = nil) {
+        guard !isCheckingUpdates else { return }
+        let checker = VersionChecker(fetcher: URLSessionRegistryFetcher())
+        let onlyUUID = app?.uuid
+        let force = app != nil
+        checkTask = Task { @MainActor in
+            await self.performCheck(checker: checker, onlyUUID: onlyUUID, force: force)
+        }
+    }
+
+    func cancelUpdateCheck() {
+        checkTask?.cancel()
+    }
+
+    /// Fetch latest versions for stale npm apps (or just `onlyUUID`),
+    /// save each answer as it lands, and report one inline line if any
+    /// fetch fails. Shell/Swift apps have no registry and are skipped.
+    func performCheck(checker: VersionChecker, onlyUUID: UUID? = nil, force: Bool = false) async {
+        guard !isCheckingUpdates else { return }
+        let context = container.mainContext
+        let all = (try? context.fetch(FetchDescriptor<DiscoveredApp>())) ?? []
+        let targets = all.filter { app in
+            guard app.appKind == .npm else { return false }
+            if let onlyUUID { return app.uuid == onlyUUID }
+            guard let checked = app.lastCheckedAt else { return true }
+            return Date.now.timeIntervalSince(checked) >= VersionChecker.cacheLifetime
+        }
+        guard !targets.isEmpty else { return }
+        isCheckingUpdates = true
+        checkDoneCount = 0
+        checkTotalCount = targets.count
+        var failures = 0
+        await withTaskGroup(of: (UUID, String?).self) { group in
+            for app in targets {
+                let name = app.name
+                let uuid = app.uuid
+                group.addTask { [checker] in
+                    do {
+                        return (uuid, try await checker.latestVersion(for: name, force: force))
+                    } catch {
+                        return (uuid, nil)
+                    }
+                }
+            }
+            for await (uuid, latest) in group {
+                if Task.isCancelled { break }
+                if let latest, let app = targets.first(where: { $0.uuid == uuid }) {
+                    app.latestVersion = latest
+                    app.lastCheckedAt = .now
+                    try? context.save()
+                } else if latest == nil {
+                    failures += 1
+                }
+                checkDoneCount += 1
+            }
+        }
+        if failures > 0 && !Task.isCancelled && !scanErrorLines.contains("Couldn't check for updates") {
+            scanErrorLines.append("Couldn't check for updates")
+        }
+        isCheckingUpdates = false
+        checkTask = nil
     }
 
     /// Actions that need a selection stay unavailable without one
