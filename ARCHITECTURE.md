@@ -21,8 +21,9 @@ update checks lives here behind the `RegistryFetching` seam (production
   `@MainActor @Observable` store: scan orchestration, page/search/sort
   funnel (`visibleApps`), favorites, update checks. Selection is the
   app's stable `uuid`, never a `PersistentIdentifier`.
-- Views: `ContentView.swift` (list + detail), `SettingsView` with
-  `UI/Theme` accents and `UI/Grid` spacing tokens.
+- Views: `ContentView.swift` (sidebar + list + rows), `DetailView.swift`
+  (detail pane, dependency tree, update/remove confirmations),
+  `SettingsView` with `UI/Theme` accents and `UI/Grid` spacing tokens.
 - Test seams (template env modes): `APP_STORE` (isolated store),
   `APP_SEED`, `APP_SNAPSHOT` + `tools/snap.sh`, `--selftest`,
   `APP_FORCE_SCANNING`, `APP_DISABLE_SCAN`, `APP_SEARCH`, `APP_SORT`.

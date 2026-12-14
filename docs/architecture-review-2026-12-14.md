@@ -70,3 +70,62 @@ Plan: revisit at the M4 check-in.
 Do the stable-id selection refactor now (candidate 1, Strong), as one
 behavior-preserving commit, before M3 adds update state to the same
 models. Everything else stays as scheduled.
+
+---
+
+# M4 check-in addendum — 2026-12-14
+
+Survey: 3,017 lines. `ContentView.swift` grew to 506 lines and
+`Models.swift` to 578; both are the top hot spots by churn (16–17
+commits each). The `ManagerCommands` seam earned its place (real
+`Process` runner + recording fakes, deletion test passed by M4's
+update/remove flows).
+
+## Split ContentView into list and detail files  [Strong]
+
+Files: `Sources/PackageHunter/ContentView.swift` (506 lines)
+Signal: file approaching the 600-line trigger; the next feature
+(Homebrew actions) lands in the detail pane.
+Problem: sidebar, list, rows, detail, and the dependency tree share
+one file; every M3/M4 detail feature widened it.
+Proposal: move `AppDetail` + `DependencyRow` + its dialog helpers to
+`DetailView.swift`. No interface changes.
+Benefits: locality — detail features touch one file; the list file
+stays the size of its job.
+Proof of same behavior: unit tests, self-test, full snapshot set
+before/after.
+Plan: one mechanical commit.
+
+## Split AppModel operations out of Models.swift  [Worth exploring]
+
+Files: `Sources/PackageHunter/Models.swift` (578 lines)
+Signal: approaching the trigger; scan, check, update, and remove
+orchestration all live on one `@MainActor` type.
+Problem: each new manager feature adds another operation + state
+cluster to the same type.
+Proposal: extract scan/update/remove orchestration into small
+operator structs taking the model container, when the next operation
+(M5) would push past ~650 lines.
+Benefits: locality per operation; nothing changes for callers.
+Proof of same behavior: self-test + snapshots per move.
+Plan: defer; do it as part of S-031 if Models crosses 650.
+
+## Generalize manager commands beyond npm  [Worth exploring]
+
+Files: `Sources/PackageHunterKit/ManagerCommands.swift`
+Signal: before a big feature (Homebrew, S-030) — "what change makes
+this feature easy?"
+Problem: command building and executable resolution are npm-shaped
+(`resolveNPM`, `npmUpdate`, `npmRemove`).
+Proposal: when brew lands, add a per-kind planning shape beside the
+npm one rather than renaming everything up front; rename only if a
+third manager appears.
+Benefits: leverage without a speculative abstraction.
+Proof of same behavior: Kit unit tests per manager.
+Plan: design inside S-030/S-031.
+
+## Top recommendation (M4)
+
+Split `ContentView` now (Strong, mechanical). Defer the AppModel
+split until M5 forces it; design the brew manager planning inside
+S-030 rather than abstracting ahead of a second manager.
