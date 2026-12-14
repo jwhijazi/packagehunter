@@ -2,7 +2,9 @@
 
 A native Mac app that discovers the npm, shell, and Swift tools installed on
 this Mac — the ones Finder → Applications never shows — so you can see,
-search, and inspect everything actually installed.
+understand, search, and maintain everything actually installed: its size,
+version, location, and dependencies, with updates checked and npm packages
+removed or updated in one click.
 
 Placeholder bundle ID: `com.jalal.packagehunter`, chosen only because
 the template requires one; confirm or replace it (and the candidate name)
@@ -11,7 +13,9 @@ before the open-source DMG release.
 ## Replaces
 
 Digging through `/Applications`, `which`, `npm ls -g`, and scattered `bin`
-folders by hand to answer "is X installed on this Mac, and where?"
+folders by hand to answer "is X installed on this Mac, where, how big, what
+version, and what does it need?" — and running manager commands from memory
+to update or remove it.
 
 ## Main jobs
 
@@ -19,24 +23,32 @@ folders by hand to answer "is X installed on this Mac, and where?"
    npm global packages, shell/PATH executables, and Swift-built binaries.
 2. Search and filter the list by name, ecosystem (npm / shell / Swift), and
    source folder.
-3. Inspect one entry: its path, kind, source folder, and whether it is a
-   binary, script, or symlink.
+3. Understand one app: its path and source folder, entry type, size on
+   disk, current version, full dependency tree (transitively), what it
+   needs to run (node, python, …), and what else depends on it.
+4. Check for updates: compare the installed version with the latest
+   version out there, on demand.
+5. Maintain npm packages (first managed ecosystem): one-click update,
+   and one-click complete removal after a confirmation that lists the
+   exact files that will go. Other ecosystems are discover-only for now.
 
 ## Data
 
 - DiscoveredApp: name, kind, path, source folder, entry type
-  (app bundle / binary / script / symlink)
+  (app bundle / binary / script / symlink), version, size on disk,
+  dependency tree
 
 ## Shape
 
 To be decided. Version one starts from the template's sidebar window
-(sidebar, list, detail), macOS 26 or later. Local data. Works offline.
-No accounts.
+(sidebar, list, detail), macOS 26 or later. Local data. No accounts.
+Offline except when you explicitly check for or apply an update.
 
 ## System hooks
 
 None in version one. Later ideas: menu-bar quick search, "reveal in Finder",
-copy path.
+copy path, a CLI. Updating/removing npm packages runs the `npm` manager
+command from inside the app (in a later milestone).
 
 ## Reference
 
@@ -50,7 +62,11 @@ be chosen later.
 
 ## Not in version one
 
-- Installing, uninstalling, or updating any package
+- Installing brand-new packages (browsing a registry/store is out;
+  managing what is already found is in)
+- Managing non-npm ecosystems: Homebrew and Swift packages are
+  discover-only until a later milestone each
+- Deleting files by hand for shell/Swift binaries (no manager owns them)
 - Editing PATH, shell config, or npm config
 - Accounts, sync, iCloud, telemetry, or analytics
 - Windows/Linux builds and the notarized DMG release (later, open source)

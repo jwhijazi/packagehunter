@@ -3,10 +3,17 @@
 From `docs/BRIEF.md`. Terms follow `docs/GLOSSARY.md`. Snapshot pages are
 the sidebar page ids the template's snapshot mode captures (`all`, …).
 
-Brief coverage: main job 1 (scan) → S-002–S-005, S-007 · main job 2
-(search/filter) → S-009, S-010 · main job 3 (inspect) → S-006.
+Brief coverage: job 1 (scan) → S-002–S-005, S-007 · job 2 (search/filter)
+→ S-009, S-010 · job 3 (understand: size, version, location, dependency
+tree, used by) → S-001, S-006, S-015–S-017, S-020 · job 4 (check for
+updates) → S-018 · job 5 (maintain npm) → S-019, S-021.
 
-## M1 — Core loop: scan, list, inspect
+Decisions behind M3–M4: npm is the first managed ecosystem (other Kinds
+are discover-only); removal always confirms with the exact files listed;
+updating runs the manager (`npm`) from inside the app; dependencies are
+the full transitive tree as installed.
+
+## M1 — Core loop: discover and understand one app
 
 ### S-001 Rename Item to DiscoveredApp
 As the user, I see "All Apps" instead of the template's "All Items", and
@@ -14,12 +21,13 @@ each row is a found app, not a to-do.
 Screens: all-light.png, all-dark.png (seeded)
 Acceptance:
 - [unit] DiscoveredApp stores name, kind, path, sourceFolder, entryType,
-  and symlinkTarget (empty unless the entry is a symlink), and round-trips
-  through SwiftData.
+  symlinkTarget (empty unless the entry is a symlink), version ("—" when
+  unknown), and sizeBytes, and round-trips through SwiftData.
 - [snap] The sidebar's first page is titled "All Apps"; seed rows show the
   app's name and its Kind.
 - [self] Seed data contains only apps a scan could find (names, kinds,
-  paths in known folders); no starred/to-do sample data remains.
+  paths in known folders, plausible versions and sizes); no starred/to-do
+  sample data remains.
 Status: todo
 
 UX:
@@ -153,7 +161,8 @@ Screens: all-light.png, all-dark.png (detail column)
 Depends: S-001
 Acceptance:
 - [snap] Selecting a row shows, in the detail column: Name, Kind, Path,
-  Source Folder, Entry Type — and, for a symlink, its target path.
+  Source Folder, Entry Type, Version, and Size on Disk — and, for a
+  symlink, its target path.
 - [snap] With nothing selected, the detail column shows "No Selection".
 - [snap] A long path truncates in the field with the full path in its
   tooltip.
@@ -167,7 +176,7 @@ UX:
 - States: no selection "No Selection"; broken symlink adds the inline
   note "Symlink target is missing"
 - Words: field labels "Kind", "Path", "Source Folder", "Entry Type",
-  "Symlink Target"
+  "Version", "Size on Disk", "Symlink Target"
 - Access: every field is readable by VoiceOver in order; selection
   follows focus in the list
 
@@ -189,6 +198,87 @@ UX:
 - States: none new
 - Words: none new
 - Access: none new
+
+### S-015 Measure the size on disk
+As the user, I see how much disk each app holds, so the big ones are
+easy to spot.
+Screens: all-light.png (detail column, Size on Disk)
+Depends: S-002
+Acceptance:
+- [unit] For a fixture package folder with files of known sizes, Size on
+  Disk is their sum; an `.app` bundle sums recursively.
+- [unit] A symlink inside the folder pointing outside it does not add
+  the target's size (no double-counting across apps), and a symlink loop
+  in the fixture terminates.
+- [unit] A single-file binary or script reports its own file size.
+- [snap] Size on Disk reads in human units ("412 MB", "18 KB"), and an
+  unreadable folder in the tree shows the size of what could be read.
+Status: todo
+
+UX:
+- Flow: scan (S-002) -> Size on Disk filled per app -> visible in the
+  detail pane (S-006) and announced by VoiceOver
+- Surface: inline field in the detail column (S-006)
+- States: size 0/unreadable shows "—" with tooltip "Size couldn't be read"
+- Words: "Size on Disk", values like "412 MB" (system byte formatting)
+- Access: VoiceOver reads "Size on Disk, 412 megabytes"
+
+### S-016 Read the current version
+As the user, I see each app's installed version when it carries one.
+Screens: all-light.png (detail column, Version)
+Depends: S-002
+Acceptance:
+- [unit] An npm fixture's Version is the `version` field of its
+  `package.json`, never anything derived from the bin link name.
+- [unit] A Shell script and a bare Swift binary report Version "—";
+  a script whose first lines name a version in a comment still reports
+  "—" (no guessing in v1).
+- [snap] The detail pane shows the Version for an npm app and "—" for a
+  shell app.
+Status: todo
+
+UX:
+- Flow: scan (S-002) -> Version filled where known -> detail pane (S-006)
+- Surface: inline field in the detail column (S-006)
+- States: unknown = "—" (same in every row, never blank)
+- Words: "Version"
+- Access: VoiceOver reads "Version, 2.1.0" or "Version, unknown"
+
+### S-017 Show the full dependency tree
+As the user, I unfold an app's dependency tree — everything it needs,
+transitively, with versions — and see what it needs to run.
+Screens: all-light.png (detail column, dependency tree)
+Depends: S-016
+Acceptance:
+- [unit] For an npm fixture `a → b → c` installed in nested
+  `node_modules`, the tree for `a` is a, then b, then c, each with its
+  installed version.
+- [unit] A dependency declared in `package.json` but absent from
+  `node_modules` appears in the tree marked "Not installed".
+- [unit] The same package nested twice shows both places (no dedup
+  across branches); a dependency cycle in the fixture terminates and
+  marks the repeat.
+- [unit] A Shell script's detail shows one runtime line — its shebang
+  interpreter (for example `Needs: python3` from `#!/usr/bin/env python3`)
+  — and no tree. An npm app shows its `engines` requirement (for example
+  `Needs: node >=18`) when the field exists.
+- [snap] The tree indents by depth, expands/collapses per branch, and a
+  deep fixture tree stays readable in light and dark.
+Status: todo
+
+UX:
+- Flow: select an app (S-006) -> "Dependencies" section in the detail
+  column -> disclosure triangles unfold each branch; missing entries
+  read "name — Not installed"
+- Surface: section inside the detail column (details of the selection,
+  S-006's surface); the tree is a nested list, not a popover or sheet
+- States: no dependencies = "No dependencies"; script = the single
+  "Needs:" line; unreadable package.json = "Couldn't read dependencies"
+  inline, rest of the detail intact
+- Words: section "Dependencies", runtime line "Needs: node >=18",
+  "Not installed"
+- Access: tree is keyboard navigable; VoiceOver reads depth ("level 2,
+  c, version 1.0.0")
 
 ## M2 — Organize
 
@@ -229,16 +319,15 @@ Acceptance:
 Status: todo
 
 ### S-012 Sort the list
-As the user, I sort apps by name or by Kind so related tools sit together.
+As the user, I sort apps by name, Kind, or Size on Disk so the biggest
+or related tools sit together.
 Screens: all-light.png
-Depends: S-010
+Depends: S-010, S-015
 Acceptance:
-- [snap] The sort menu (Name, Kind) reorders rows within a second, in
-  light and dark.
+- [snap] The sort menu (Name, Kind, Size) reorders rows within a second,
+  in light and dark.
 - [self] Sorting is stable and survives a restart via the stored choice.
 Status: todo
-
-## M3 — Act on an app
 
 ### S-013 Reveal in Finder
 As the user, I can open a Finder window showing the selected app's file.
@@ -260,24 +349,157 @@ Acceptance:
 - [snap] The button has tooltip "Copy the app's path (⌥⌘C)".
 Status: todo
 
+## M3 — Check for updates
+
+### S-018 Check for the latest version
+As the user, I press Check for Updates and learn which apps have a newer
+version out there, without leaving PackageHunter.
+Screens: all-light.png (Update Available label), all-dark.png
+Depends: S-016
+Acceptance:
+- [unit] Given a recorded registry response (fixture JSON, no live
+  network in tests), an npm app's Latest Version is the registry's
+  newest stable version, and "2.0.0" installed vs "2.1.0" latest marks
+  it Update Available.
+- [unit] Installed equal to latest, latest older, or a prerelease-only
+  response never marks Update Available; Shell/Swift apps are skipped
+  (no registry to ask) and stay unmarked.
+- [snap] The detail pane shows Latest Version only after a check;
+  beforehand it reads "Not checked". An Update Available app shows the
+  label in its row and detail.
+- [snap] With no network, the check ends with one inline line "Couldn't
+  check for updates" and the list unchanged.
+- [manual] On this Mac, Check for Updates fills Latest Version for the
+  fnm npm globals, and a second press within the hour reuses the cached
+  answer.
+Status: todo
+
+UX:
+- Flow: toolbar/menu "Check for Updates" -> progress words
+  "Checking… <done> of <count>" -> labels appear per row; per-app button
+  in the detail pane checks just the selection
+- Surface: inline in the list and detail (results live where the app is)
+- States: not checked "Not checked"; checking (count words + Cancel);
+  failure = the one inline line above; up to date = no label
+- Words: "Check for Updates", "Latest Version", "Update Available",
+  "Not checked", "Couldn't check for updates"
+- Access: VoiceOver announces "3 updates available" at the end; the
+  label is text, never color alone
+
+## M4 — Maintain npm packages
+
+### S-019 Update one package in one click
+As the user, I press Update on an npm app with a newer version and
+PackageHunter updates it for me.
+Screens: all-light.png (detail pane, Update button and progress)
+Depends: S-018
+Acceptance:
+- [unit] The command built for a fixture app is the manager update for
+  exactly that package (`npm update -g <name>` semantics), and no other
+  package is named in it.
+- [self] Against a fake manager runner, Update reports success, the
+  app's Version becomes the fixture's new version after the rescan, and
+  a failing runner shows the failure inline with the manager's last
+  output lines — the row and its old version stay.
+- [snap] While updating, the detail pane shows "Updating <name>…" with
+  Cancel; the button reads "Update to <Latest Version>".
+- [manual] On this Mac, updating one real npm global brings its Version
+  to the Latest Version shown by S-018.
+Status: todo
+
+UX:
+- Flow: detail pane "Update to 2.1.0" -> progress in the detail pane ->
+  success: Version changes in place, "Update Available" label clears;
+  failure: inline error with output, old version intact
+- Surface: inline in the detail column (acts on the selection, S-006)
+- States: updating (above, Cancel safe); failed = error lines kept on
+  screen until the next action; non-npm apps show the button disabled
+  with tooltip "Only npm apps can be updated here"
+- Words: "Update to <version>", "Updating <name>…", "Couldn't update
+  <name>"
+- Access: ⌘U updates the selection; VoiceOver announces success/failure
+
+### S-020 See what depends on a package
+As the user, I see which found apps need a package before I touch it.
+Screens: all-light.png (detail column, Used By)
+Depends: S-017
+Acceptance:
+- [unit] In a fixture where `a` and `b` both depend (transitively) on
+  `c`, c's Used By lists a and b; an app nothing depends on reads
+  "Nothing else found depends on this".
+- [snap] The detail pane's "Used By" section lists each dependent app
+  with its Kind; choosing one selects that app in the list.
+Status: todo
+
+UX:
+- Flow: select an app -> "Used By" section under Dependencies -> click
+  a dependent -> list selection moves to it
+- Surface: section inside the detail column (S-017's surface)
+- States: empty "Nothing else found depends on this"
+- Words: "Used By"
+- Access: dependent rows are buttons with the app name as their label
+
+### S-021 Remove a package completely
+As the user, I remove an npm package in one click and everything it
+owns — package folder and bin links — is gone, after I see the list.
+Screens: all-light.png (detail pane, confirmation dialog)
+Depends: S-020
+Acceptance:
+- [unit] The confirmation's file list for a fixture npm app is exactly:
+  its package folder in the global `node_modules` and each of its bin
+  symlinks — never shared caches (`~/.npm`), other packages, or the
+  user's config files.
+- [unit] The command built is the manager removal for exactly that
+  package (`npm uninstall -g <name>` semantics); the file list is what
+  the scanner (S-002/S-005) found, shown before anything runs.
+- [self] With no dependents, confirming against a fake manager runner
+  removes the row after rescan; cancelling removes nothing. With
+  dependents (S-020), the dialog names them above the file list.
+- [snap] The dialog is titled "Remove <name>?", lists the files and any
+  dependents, and its buttons are "Remove Package" and "Cancel".
+- [manual] On this Mac, removing one throwaway npm global leaves neither
+  its folder nor its bin link, and the next scan shows no trace.
+Status: todo
+
+UX:
+- Flow: detail pane "Remove…" (⌥⌘Delete) -> confirmation dialog listing
+  files (+ dependents warning) -> "Remove Package" runs the manager ->
+  progress -> row gone after rescan; "Cancel"/Escape removes nothing
+- Surface: confirmation dialog (a rare action that destroys data and
+  cannot be undone — the one modal this milestone opens)
+- States: dialog with dependents puts "Also used by: <names>" first;
+  failure keeps the dialog's error inline and removes nothing
+- Words: "Remove…", title "Remove <name>?", "Remove Package", "Cancel",
+  never "Yes"/"No"
+- Access: Escape cancels; the file list is VoiceOver-readable before
+  confirming; non-npm apps show Remove disabled ("Only npm apps can be
+  removed here")
+
 ## Later
 
-- S-020 Include `/Applications` and `~/Applications` app bundles on their
+- S-030 Manage Homebrew packages the same way (remove/update via `brew`):
+  same confirmation and progress patterns, second manager.
+- S-031 Manage Swift source packages: folder size, `Package.swift`
+  versions and dependencies, update = `git pull`, remove = delete folder.
+- S-032 Update All: run every pending npm update with one progress list.
+- S-033 Health findings: broken symlinks, orphaned bin links, and the
+  same command shadowing itself in several PATH folders.
+- S-034 Include `/Applications` and `~/Applications` app bundles on their
   own "Apps" page, kept apart from found commands.
-- S-021 Show an npm app's version (from its `package.json`) and a Swift
-  binary's folder date.
-- S-022 Menu-bar quick search panel with a global shortcut.
-- S-023 CLI: `packagehunter list/search/path` for scripts and agents.
-- S-024 Open-source release: final name and bundle ID, notarized DMG,
+- S-035 Menu-bar quick search panel with a global shortcut.
+- S-036 CLI: `packagehunter list/search/path` for scripts and agents.
+- S-037 Custom scan folders, added in Settings.
+- S-038 Open-source release: final name and bundle ID, notarized DMG,
   README with screenshots.
-- S-025 Scan folders the user adds in Settings (one tab, like the
-  template's General tab).
 
 ## Dropped
 
-- Installing, uninstalling, or updating packages — PackageHunter only finds.
+- Installing brand-new packages or browsing a registry store — managing
+  found packages is in, shopping is not.
+- Removing shell/Swift binaries by deleting files directly (no manager
+  owns them; S-031 is the safe path for Swift source packages).
 - Editing PATH, shell config, or npm config.
+- Running a found command from inside PackageHunter.
 - Accounts, sharing, teams, sync, iCloud.
 - Telemetry and analytics.
 - Windows and Linux builds.
-- Running a found command from inside PackageHunter.
