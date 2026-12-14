@@ -30,7 +30,9 @@ to update or remove it.
    version out there, on demand.
 5. Maintain npm packages (first managed ecosystem): one-click update,
    and one-click complete removal after a confirmation that lists the
-   exact files that will go. Other ecosystems are discover-only for now.
+   exact files that will go. Core apps — foundation tools such as brew,
+   node, and npm itself — are marked, may be updated, but are never
+   removable from here. Other ecosystems are discover-only for now.
 
 ## Data
 

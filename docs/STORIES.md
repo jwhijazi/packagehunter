@@ -474,6 +474,9 @@ Acceptance:
   Cancel; the button reads "Update to <Latest Version>".
 - [manual] On this Mac, updating one real npm global brings its Version
   to the Latest Version shown by S-018.
+- [self] A Core app (foundation tool per `CoreClassifier`, e.g. npm
+  itself) can be updated like any npm app; Core only ever blocks
+  removal (S-021).
 Status: todo
 
 UX:
@@ -528,6 +531,10 @@ Acceptance:
   dependents, and its buttons are "Remove Package" and "Cancel".
 - [manual] On this Mac, removing one throwaway npm global leaves neither
   its folder nor its bin link, and the next scan shows no trace.
+- [self] A Core app (brew, node, npm, git, shells, python… per
+  `CoreClassifier`) is never offered removal: `canRemove` is false, the
+  detail pane shows the Core note instead of a Remove button, and the
+  confirmation flow cannot be reached for it.
 Status: todo
 
 UX:

@@ -116,6 +116,20 @@ enum SelfTest {
             model.replaceAll(with: [beta])
             check("a rescan drops apps that are gone", apps().map(\.name) == ["beta"])
 
+            // A pre-classifier row (isCore false) for a foundation tool:
+            // refresh must mark it Core and block removal, while a
+            // regular app stays removable.
+            model.insertScanned(ScannedApp(name: "brew", kind: .shell, path: "/opt/homebrew/bin/brew",
+                                            sourceFolder: "/opt/homebrew/bin", entryType: .symlink,
+                                            symlinkTarget: "/opt/homebrew/Homebrew/bin/brew"))
+            model.refreshCoreMarking()
+            let markedBrew = apps().first { $0.name == "brew" }
+            check("refresh marks foundation tools Core",
+                  markedBrew?.isCore == true && !(markedBrew.map { model.canRemove($0) } ?? true))
+            check("regular apps stay removable",
+                  apps().first { $0.name == "beta" }.map { model.canRemove($0) } == true)
+            if let markedBrew { context.delete(markedBrew); try? context.save() }
+
             let savedPasteboard = NSPasteboard.general.string(forType: .string)
             if let betaApp = apps().first(where: { $0.name == "beta" }) {
                 model.copyPath(betaApp)

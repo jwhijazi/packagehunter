@@ -19,6 +19,7 @@ struct ContentView: View {
             SeedData.insertIfRequested(into: model)
             SelfTest.runIfRequested(model: model)
             Snapshot.runIfRequested(model: model, openSettings: openSettings)
+            model.refreshCoreMarking()
             model.scanOnLaunchIfNeeded()
         }
     }
@@ -205,6 +206,12 @@ struct AppRow: View {
                 Text(app.name)
                 HStack(spacing: Space.xs) {
                     Text(app.appKind.label)
+                    if app.isCore {
+                        Text("·")
+                        Label("Core", systemImage: "shield.fill")
+                            .foregroundStyle(Palette.accentText)
+                            .fontWeight(.semibold)
+                    }
                     if app.updateAvailable {
                         Text("·")
                         Text("Update Available")
@@ -215,7 +222,7 @@ struct AppRow: View {
                 .font(.caption)
                 .foregroundStyle(.secondary)
             }
-            .accessibilityLabel("\(app.name), \(app.appKind.label)\(app.updateAvailable ? ", Update Available" : "")")
+            .accessibilityLabel("\(app.name), \(app.appKind.label)\(app.isCore ? ", Core app" : "")\(app.updateAvailable ? ", Update Available" : "")")
             Spacer(minLength: Space.sm)
             Button { model.toggleFavorite(app) } label: {
                 Image(systemName: app.isStarred ? "star.fill" : "star")
@@ -237,6 +244,11 @@ struct AppDetail: View {
             Form {
                 Section {
                     LabeledContent("Kind") { Text(app.appKind.label) }
+                    if app.isCore {
+                        Label("Core app — PackageHunter won't remove it. Update it with its own manager.", systemImage: "shield")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
                     LabeledContent("Path") {
                         Text(app.path)
                             .lineLimit(1)

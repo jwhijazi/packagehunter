@@ -41,7 +41,7 @@ enum SeedData {
             ScannedApp(
                 name: "node", kind: .shell,
                 path: "\(fnm)/bin/node", sourceFolder: "\(fnm)/bin",
-                entryType: .binary, sizeBytes: 84_000_000),
+                entryType: .binary, sizeBytes: 84_000_000, isCore: true),
             ScannedApp(
                 name: "git", kind: .shell,
                 path: "/opt/homebrew/bin/git", sourceFolder: "/opt/homebrew/bin",
@@ -51,7 +51,7 @@ enum SeedData {
                 name: "brew", kind: .shell,
                 path: "/opt/homebrew/bin/brew", sourceFolder: "/opt/homebrew/bin",
                 entryType: .symlink, symlinkTarget: "/opt/homebrew/Homebrew/bin/brew",
-                sizeBytes: 2_500_000),
+                sizeBytes: 2_500_000, isCore: true),
             ScannedApp(
                 name: "backup.py", kind: .shell,
                 path: "/Users/jalal/.local/bin/backup.py", sourceFolder: "/Users/jalal/.local/bin",

@@ -22,6 +22,9 @@ final class DiscoveredApp {
     var sizeBytes: Int64 = 0
     var dependenciesJSON: String = "[]"
     var runtimeRequirement: String = ""
+    /// Foundation tools (brew, node, npm…) are Core: updatable through
+    /// their manager, never removable from here. See CoreClassifier.
+    var isCore: Bool = false
     var isStarred: Bool = false
     var createdAt: Date = Date.now
     /// A stable id for links, sync, and the agent CLI.
@@ -41,6 +44,7 @@ final class DiscoveredApp {
         version = scanned.version
         sizeBytes = scanned.sizeBytes
         runtimeRequirement = scanned.runtimeRequirement
+        isCore = scanned.isCore
         if let data = try? JSONEncoder().encode(scanned.dependencies),
            let text = String(data: data, encoding: .utf8) {
             dependenciesJSON = text
@@ -381,6 +385,28 @@ final class AppModel {
     func toggleFavorite(_ app: DiscoveredApp) {
         app.isStarred.toggle()
         try? container.mainContext.save()
+    }
+
+    /// Only non-Core apps may ever be removed (M4 gates on this).
+    func canRemove(_ app: DiscoveredApp) -> Bool {
+        !app.isCore
+    }
+
+    /// Recompute Core marking from stored fields, so installs from
+    /// before the classifier existed get marked without a rescan.
+    func refreshCoreMarking() {
+        let context = container.mainContext
+        let all = (try? context.fetch(FetchDescriptor<DiscoveredApp>())) ?? []
+        var changed = false
+        for app in all {
+            let core = CoreClassifier.isCore(name: app.name, kind: app.appKind,
+                                             sourceFolder: app.sourceFolder, symlinkTarget: app.symlinkTarget)
+            if core != app.isCore {
+                app.isCore = core
+                changed = true
+            }
+        }
+        if changed { try? context.save() }
     }
 
     func insertScanned(_ scanned: ScannedApp) {
