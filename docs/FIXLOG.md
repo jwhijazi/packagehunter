@@ -2,6 +2,21 @@
 
 Symptom, cause, fix — and the rule to carry forward.
 
+## Selecting npm took seconds (2026-12-14, M3 follow-up)
+
+- Symptom: clicking the `npm` package in the list hung before the
+  detail pane appeared; smaller npm packages felt fine.
+- Cause: npm's stored dependency tree is 10,000–19,933 nodes (1.7 MB
+  of JSON). The detail view decoded that JSON on every render (no
+  cache), and every `DependencyRow` started expanded, collapsing only
+  in `onAppear` — so the first frame laid out the entire tree.
+- Fix: rows start expanded only at depth 0 (initial `@State` from
+  depth, no `onAppear` correction), so collapsed subtrees never
+  instantiate; the decoded tree is cached per instance in a
+  `@Transient` property.
+- Rule: never render a tree expanded-by-default beyond the top level,
+  and never decode a megabyte of JSON in a view body.
+
 ## OrbStack commands showed Size on Disk 0 (2026-12-14, M1)
 
 - Symptom: `docker`, `orb`, `orbctl` scanned with size 0 ("—") while

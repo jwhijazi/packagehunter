@@ -80,6 +80,10 @@ enum SelfTest {
                   apps().first { $0.name == "beta" }?.version == "1.0.0"
                     && apps().first { $0.name == "beta" }?.sizeBytes == 20
                     && apps().first { $0.name == "beta" }?.dependencyTree.first?.name == "dep")
+            let betaInstance = apps().first { $0.name == "beta" }
+            _ = betaInstance?.dependencyTree
+            check("the dependency tree decodes once and is cached",
+                  betaInstance?.cachedDependencyTree?.first?.name == "dep")
 
             if let app = apps().first(where: { $0.name == "alpha" }) {
                 app.isStarred = true

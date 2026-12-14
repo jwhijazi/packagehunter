@@ -57,9 +57,16 @@ final class DiscoveredApp {
         set { entryType = newValue.rawValue }
     }
 
+    /// Decoded once per instance, then cached: an npm app's tree can be
+    /// ~20k nodes / 1.7 MB of JSON, and decoding it on every render is
+    /// what made selecting such an app feel stuck.
+    @Transient var cachedDependencyTree: [DependencyNode]?
+
     var dependencyTree: [DependencyNode] {
+        if let cachedDependencyTree { return cachedDependencyTree }
         guard let data = dependenciesJSON.data(using: .utf8),
               let decoded = try? JSONDecoder().decode([DependencyNode].self, from: data) else { return [] }
+        cachedDependencyTree = decoded
         return decoded
     }
 

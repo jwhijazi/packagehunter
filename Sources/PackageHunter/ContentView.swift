@@ -328,7 +328,16 @@ struct AppDetail: View {
 struct DependencyRow: View {
     let node: DependencyNode
     let depth: Int
-    @State private var expanded = true
+    // Only the top level starts expanded. Starting every node expanded
+    // and collapsing in onAppear made SwiftUI lay out the whole tree
+    // (npm: ~20k rows) on the first frame — the click hang.
+    @State private var expanded: Bool
+
+    init(node: DependencyNode, depth: Int) {
+        self.node = node
+        self.depth = depth
+        _expanded = State(initialValue: depth == 0)
+    }
 
     // A hand-rolled disclosure: DisclosureGroup inside a grouped Form
     // right-aligns its children. Indent by depth on the 4 pt grid, with
@@ -357,7 +366,6 @@ struct DependencyRow: View {
             }
         }
         .padding(.leading, CGFloat(depth) * Space.lg)
-        .onAppear { expanded = depth == 0 }
     }
 
     private var label: some View {
