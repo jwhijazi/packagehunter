@@ -145,7 +145,18 @@ enum SelfTest {
                 check("a failing update keeps the old version and shows the output",
                       !failedUpdate && betaApp.version == "1.0.0"
                         && (model.updateFailure?.message.contains("EACCES") ?? false))
+                model.requestUpdateConfirmation(betaApp)
+                check("update asks for confirmation first", model.updateConfirmationUUID == betaApp.uuid)
+                model.updateConfirmationUUID = nil
+                if let alphaApp = apps().first(where: { $0.name == "alpha" }) {
+                    model.requestUpdateConfirmation(alphaApp)
+                }
+                check("non-npm apps get no update confirmation", model.updateConfirmationUUID == nil)
             }
+
+            model.replaceAll(with: [alpha, beta])
+            check("a checked latest version survives a rescan",
+                  apps().first { $0.name == "beta" }?.latestVersion == "9.9.9")
 
             model.insertScanned(ScannedApp(name: "gamma", kind: .npm, path: "/tmp/ph-self/bin/gamma",
                                             sourceFolder: "/tmp/ph-self/bin", entryType: .symlink,

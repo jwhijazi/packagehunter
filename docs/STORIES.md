@@ -484,6 +484,15 @@ Acceptance:
 - [self] A Core app (foundation tool per `CoreClassifier`, e.g. npm
   itself) can be updated like any npm app; Core only ever blocks
   removal (S-021).
+- [snap] The Update button exists only when an update is available
+  ("Update to <Latest Version>"); a checked-and-current app shows a
+  disabled "Up to Date" instead, and an unchecked app shows no button.
+  Pressing it opens a confirmation naming the exact command that will
+  run ("Update <name> to <Latest Version>?", "Update Package"/"Cancel")
+  before anything executes.
+- [self] Requesting an update only arms the confirmation; non-npm and
+  up-to-date apps cannot arm it. A checked latest version survives
+  rescans, including the rescan right after a successful update.
 Status: done
 
 UX:

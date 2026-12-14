@@ -248,6 +248,11 @@ final class AppModel {
         let existing = (try? context.fetch(FetchDescriptor<DiscoveredApp>())) ?? []
         let starredByPath = Dictionary(existing.map { ($0.path, $0.isStarred) }, uniquingKeysWith: { first, _ in first })
         let uuidByPath = Dictionary(existing.map { ($0.path, $0.uuid) }, uniquingKeysWith: { first, _ in first })
+        // A checked latest version survives rescans (including the
+        // rescan right after an update, where it now equals the
+        // installed version and correctly reads Up to Date).
+        let latestByPath = Dictionary(existing.map { ($0.path, $0.latestVersion) }, uniquingKeysWith: { first, _ in first })
+        let checkedByPath = Dictionary(existing.map { ($0.path, $0.lastCheckedAt) }, uniquingKeysWith: { first, _ in first })
         let selectedUUID = selection
 
         for app in existing { context.delete(app) }
@@ -256,6 +261,8 @@ final class AppModel {
             let app = DiscoveredApp(scanned: item)
             if let starred = starredByPath[item.path] { app.isStarred = starred }
             if let uuid = uuidByPath[item.path] { app.uuid = uuid }
+            if let latest = latestByPath[item.path], !latest.isEmpty { app.latestVersion = latest }
+            if let checked = checkedByPath[item.path] { app.lastCheckedAt = checked }
             context.insert(app)
             inserted.append(app)
         }
@@ -389,6 +396,7 @@ final class AppModel {
     // MARK: - Updating (S-019)
 
     var updatingUUID: UUID?
+    var updateConfirmationUUID: UUID?
     var updateFailure: (uuid: UUID, message: String)?
     private var updateTask: Task<Void, Never>?
 
@@ -410,6 +418,18 @@ final class AppModel {
 
     func cancelUpdate() {
         updateTask?.cancel()
+    }
+
+    /// Updating always asks first (like removal asks): the button
+    /// only arms the confirmation; `confirmUpdate` runs it.
+    func requestUpdateConfirmation(_ app: DiscoveredApp) {
+        guard app.appKind == .npm, app.updateAvailable else { return }
+        updateConfirmationUUID = app.uuid
+    }
+
+    func confirmUpdate(_ app: DiscoveredApp) {
+        updateConfirmationUUID = nil
+        updateApp(app)
     }
 
     /// One update attempt behind the `CommandRunning` seam. Returns

@@ -2,6 +2,23 @@
 
 Symptom, cause, fix — and the rule to carry forward.
 
+## Update button shown after a successful update (2026-12-14, M4)
+
+- Symptom: after updating `uuid` to 14.0.3, the detail pane still
+  showed an "Update" button, inviting a pointless re-update.
+- Cause: the button rendered for every npm app, falling back to the
+  plain label "Update" whenever no update was available; and a rescan
+  discarded the stored latest version, so "already current" could
+  never be shown right after updating.
+- Fix: the button is state-aware — "Update to <Latest Version>" (with
+  a confirmation dialog naming the exact command) only when an update
+  is available, a disabled "Up to Date" when checked and current, and
+  absent when unchecked. `replaceAll` now preserves
+  `latestVersion`/`lastCheckedAt` by path across rescans.
+- Rule: an action that no longer applies must not stay on screen —
+  reflect checked state in the controls, and carry user-checked facts
+  across scanner rebuilds.
+
 ## Selecting npm took seconds (2026-12-14, M3 follow-up)
 
 - Symptom: clicking the `npm` package in the list hung before the

@@ -309,11 +309,15 @@ struct AppDetail: View {
                                 Spacer(minLength: Space.sm)
                                 Button("Cancel") { model.cancelUpdate() }
                             }
-                        } else {
-                            Button(app.updateAvailable ? "Update to \(app.latestVersion)" : "Update") {
-                                model.updateApp(app)
+                        } else if app.updateAvailable {
+                            Button("Update to \(app.latestVersion)") {
+                                model.requestUpdateConfirmation(app)
                             }
                             .help("Update \(app.name) to the latest version")
+                        } else if !app.latestVersion.isEmpty {
+                            Button("Up to Date") {}
+                                .disabled(true)
+                                .help("This is the latest version")
                         }
                     }
                     if let failure = model.updateFailure, failure.uuid == app.uuid {
@@ -390,11 +394,30 @@ struct AppDetail: View {
             } message: {
                 Text(removalMessage(for: app, dependents: dependents))
             }
+            .confirmationDialog("Update \(app.name) to \(app.latestVersion)?", isPresented: Binding(
+                get: { model.updateConfirmationUUID == app.uuid },
+                set: { if !$0 { model.updateConfirmationUUID = nil } }
+            ), titleVisibility: .visible) {
+                Button("Update Package") { model.confirmUpdate(app) }
+                Button("Cancel", role: .cancel) {}
+            } message: {
+                Text(updateMessage(for: app))
+            }
             .gridArea("detail")
         } else {
             ContentUnavailableView("No Selection", systemImage: "sidebar.right")
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
+    }
+
+    /// The exact command an update confirmation will run, named
+    /// before anything executes — the update twin of the removal list.
+    private func updateMessage(for app: DiscoveredApp) -> String {
+        let home = URL(filePath: NSHomeDirectory())
+        if let npm = ManagerCommands.resolveNPM(home: home, sourceFolder: app.sourceFolder) {
+            return "This will run:\n\(ManagerCommands.npmUpdate(npm: npm, package: app.name).displayString)"
+        }
+        return "npm couldn't be found on this Mac, so \(app.name) can't be updated from here."
     }
 
     /// The confirmation's exact file list, plus any dependents a

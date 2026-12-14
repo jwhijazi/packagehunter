@@ -99,5 +99,10 @@ enum SeedData {
             model.selection = inserted.first { $0.name == "typescript" }?.uuid
             model.removeConfirmationUUID = model.selection
         }
+        // Snapshot-only twin for the update confirmation (eslint is
+        // seeded with a newer latest version available).
+        if ProcessInfo.processInfo.environment["APP_UPDATE_CONFIRM"] == "1" {
+            model.updateConfirmationUUID = model.selection
+        }
     }
 }
