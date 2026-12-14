@@ -277,6 +277,13 @@ final class AppModel {
     /// Open Finder with the app's own file selected: the bin link for a
     /// symlink entry, the bundle or file itself otherwise. A broken
     /// symlink still reveals its folder, where the dead link sits.
+    /// The exact Path field text, ready to paste into a terminal.
+    func copyPath(_ app: DiscoveredApp) {
+        let pasteboard = NSPasteboard.general
+        pasteboard.clearContents()
+        pasteboard.setString(app.path, forType: .string)
+    }
+
     func revealInFinder(_ app: DiscoveredApp) {
         NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: app.path)])
     }

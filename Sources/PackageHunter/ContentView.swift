@@ -90,6 +90,7 @@ struct AppList: View {
                     .tag(app.id)
                     .contextMenu {
                         Button("Reveal in Finder") { model.revealInFinder(app) }
+                        Button("Copy Path") { model.copyPath(app) }
                         Button(app.isStarred ? "Remove from Favorites" : "Add to Favorites") {
                             model.toggleFavorite(app)
                         }
@@ -260,6 +261,9 @@ struct AppDetail: View {
                     }
                     Button("Reveal in Finder") { model.revealInFinder(app) }
                         .help("Show the app's file in Finder")
+                    Button("Copy Path") { model.copyPath(app) }
+                        .help("Copy the app's path (⌥⌘C)")
+                        .keyboardShortcut("c", modifiers: [.option, .command])
                 }
                 Section("Dependencies") {
                     dependencyRows(app.dependencyTree, depth: 0)

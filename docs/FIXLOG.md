@@ -27,3 +27,9 @@ Symptom, cause, fix — and the rule to carry forward.
   now highlights and fills the detail pane.
 - Rule: a selectable list must pass its `selection:` binding — and
   verify selection by clicking, never only by seeded state.
+- Follow-up (M2): AX row clicks via System Events stopped registering
+  on every build, including the known-working M1 build, which sent the
+  M2 bisection down a false trail. Rule: when a click test disagrees
+  with the code, retest the last known-good build before bisecting
+  features; prefer real HID clicks and user confirmation over AXPress
+  on SwiftUI list rows.

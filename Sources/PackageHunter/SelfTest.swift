@@ -85,6 +85,16 @@ enum SelfTest {
             model.replaceAll(with: [beta])
             check("a rescan drops apps that are gone", apps().map(\.name) == ["beta"])
 
+            let savedPasteboard = NSPasteboard.general.string(forType: .string)
+            if let betaApp = apps().first(where: { $0.name == "beta" }) {
+                model.copyPath(betaApp)
+                check("copy path puts the exact path on the pasteboard",
+                      NSPasteboard.general.string(forType: .string) == "/tmp/ph-self/bin/beta")
+            }
+            let pasteboard = NSPasteboard.general
+            pasteboard.clearContents()
+            if let savedPasteboard { pasteboard.setString(savedPasteboard, forType: .string) }
+
             let reopened = (try? context.fetch(FetchDescriptor<DiscoveredApp>())) ?? []
             check("results survive in the store", reopened.map(\.name) == ["beta"])
             check("names are cleaned", ItemTitle.clean("  Buy   milk ") == "Buy milk")

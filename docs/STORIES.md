@@ -416,7 +416,7 @@ UX:
 - Words: "Copy Path", tooltip "Copy the app's path (⌥⌘C)"
 - Access: ⌥⌘C copies the selection from anywhere in the window;
   VoiceOver announces "Path copied" 
-Status: todo
+Status: done
 
 ## M3 — Check for updates
 
