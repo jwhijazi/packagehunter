@@ -1,0 +1,13 @@
+.build/
+.swiftpm/
+DerivedData/
+*.xcodeproj/
+xcuserdata/
+.DS_Store
+.env*
+/shots/
+
+# Local agent skills (not part of the app)
+.agents/
+.opencode/
+skills-lock.json
