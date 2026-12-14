@@ -2,17 +2,17 @@
 import PackageDescription
 
 let package = Package(
-    name: "PackagesDiscovery",
+    name: "PackageHunter",
     platforms: [.macOS(.v26)],
     targets: [
         // Rules and data logic with no SwiftUI, so tests run without the app.
-        .target(name: "PackagesDiscoveryKit"),
+        .target(name: "PackageHunterKit"),
         .executableTarget(
-            name: "PackagesDiscovery",
-            dependencies: ["PackagesDiscoveryKit"],
+            name: "PackageHunter",
+            dependencies: ["PackageHunterKit"],
             // App code runs on the main thread unless you say otherwise.
             swiftSettings: [.defaultIsolation(MainActor.self)]
         ),
-        .testTarget(name: "PackagesDiscoveryKitTests", dependencies: ["PackagesDiscoveryKit"]),
+        .testTarget(name: "PackageHunterKitTests", dependencies: ["PackageHunterKit"]),
     ]
 )

@@ -2,22 +2,22 @@ import AppKit
 import SwiftData
 import SwiftUI
 
-// PackagesDiscovery
-//   PackagesDiscovery                      the app
-//   APP_STORE=<file> PackagesDiscovery     use another database (tests, experiments)
-//   APP_SNAPSHOT=<dir> PackagesDiscovery   save a PNG of every sidebar page and Settings tab in light and dark mode, then quit
-//   APP_SEED=1 PackagesDiscovery           fill an empty /tmp store with sample items (tools/snap.sh)
-//   PackagesDiscovery --selftest           run the self-test on a /tmp store and quit with 0 or 1 (tools/selftest.sh)
-//   APP_ACCENT=<id> PackagesDiscovery      run with another accent from Theme.all (UI/Theme.swift)
-//   APP_GRID=1 PackagesDiscovery           draw the 8 pt grid and the layout probes over the window
+// PackageHunter
+//   PackageHunter                      the app
+//   APP_STORE=<file> PackageHunter     use another database (tests, experiments)
+//   APP_SNAPSHOT=<dir> PackageHunter   save a PNG of every sidebar page and Settings tab in light and dark mode, then quit
+//   APP_SEED=1 PackageHunter           fill an empty /tmp store with sample items (tools/snap.sh)
+//   PackageHunter --selftest           run the self-test on a /tmp store and quit with 0 or 1 (tools/selftest.sh)
+//   APP_ACCENT=<id> PackageHunter      run with another accent from Theme.all (UI/Theme.swift)
+//   APP_GRID=1 PackageHunter           draw the 8 pt grid and the layout probes over the window
 
 @main
-struct PackagesDiscoveryApp: App {
+struct PackageHunterApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var delegate
     @State private var model = AppModel(container: Store.makeContainer())
 
     var body: some Scene {
-        Window("PackagesDiscovery", id: "main") {
+        Window("PackageHunter", id: "main") {
             ContentView()
                 .environment(model)
                 .themed()
@@ -60,7 +60,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 }
 
-/// Where the data lives: ~/Library/Application Support/PackagesDiscovery/PackagesDiscovery.store
+/// Where the data lives: ~/Library/Application Support/PackageHunter/PackageHunter.store
 enum Store {
     /// True when APP_STORE points somewhere else (tests, snapshots, seed data).
     static var isOverridden: Bool {
@@ -71,9 +71,9 @@ enum Store {
         if let path = ProcessInfo.processInfo.environment["APP_STORE"], !path.isEmpty {
             return URL(fileURLWithPath: path)
         }
-        let dir = URL.applicationSupportDirectory.appending(path: "PackagesDiscovery", directoryHint: .isDirectory)
+        let dir = URL.applicationSupportDirectory.appending(path: "PackageHunter", directoryHint: .isDirectory)
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-        return dir.appending(path: "PackagesDiscovery.store")
+        return dir.appending(path: "PackageHunter.store")
     }
 
     static func makeContainer() -> ModelContainer {

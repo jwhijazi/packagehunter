@@ -1,10 +1,10 @@
 import AppKit
 import SwiftData
-import PackagesDiscoveryKit
+import PackageHunterKit
 
 /// Self-test for agents: runs the app's real functions on a test store,
 /// prints PASS or FAIL per check, and quits with exit code 0 or 1.
-///   APP_STORE=/tmp/PackagesDiscovery-self.store ~/Applications/PackagesDiscovery.app/Contents/MacOS/PackagesDiscovery --selftest
+///   APP_STORE=/tmp/PackageHunter-self.store ~/Applications/PackageHunter.app/Contents/MacOS/PackageHunter --selftest
 /// (tools/selftest.sh does this.) Add a check for every story with logic.
 @MainActor
 enum SelfTest {

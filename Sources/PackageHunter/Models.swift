@@ -1,6 +1,6 @@
 import Foundation
 import SwiftData
-import PackagesDiscoveryKit
+import PackageHunterKit
 
 @Model
 final class Item {

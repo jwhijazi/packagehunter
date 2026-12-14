@@ -1,7 +1,7 @@
 #!/bin/zsh
 # Runs the in-app self-test against a fresh store in /tmp. Exit code 0 when every check passed.
 set -u
-rm -rf ~/Library/Saved\ Application\ State/com.jalal.packagesdiscovery.savedState
-store=/tmp/PackagesDiscovery-self.store
+rm -rf ~/Library/Saved\ Application\ State/com.jalal.packagehunter.savedState
+store=/tmp/PackageHunter-self.store
 rm -f $store $store-shm $store-wal
-APP_STORE=$store ~/Applications/PackagesDiscovery.app/Contents/MacOS/PackagesDiscovery --selftest
+APP_STORE=$store ~/Applications/PackageHunter.app/Contents/MacOS/PackageHunter --selftest

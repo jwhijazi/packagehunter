@@ -1,5 +1,5 @@
 import Testing
-@testable import PackagesDiscoveryKit
+@testable import PackageHunterKit
 
 @Test("Clean titles", arguments: [
     ("Buy milk", "Buy milk"),

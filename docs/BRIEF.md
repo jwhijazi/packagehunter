@@ -1,12 +1,12 @@
-# PackagesDiscovery (working title — final name TBD)
+# PackageHunter (candidate name — final name TBD before release)
 
 A native Mac app that discovers the npm, shell, and Swift tools installed on
 this Mac — the ones Finder → Applications never shows — so you can see,
 search, and inspect everything actually installed.
 
-Placeholder bundle ID: `com.jalal.packagesdiscovery`, chosen only because
-the template requires one; replace it (and the app name) before the
-open-source DMG release.
+Placeholder bundle ID: `com.jalal.packagehunter`, chosen only because
+the template requires one; confirm or replace it (and the candidate name)
+before the open-source DMG release.
 
 ## Replaces
 

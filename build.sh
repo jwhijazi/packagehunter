@@ -1,6 +1,6 @@
 #!/bin/zsh
-# Builds PackagesDiscovery and installs it to ~/Applications/PackagesDiscovery.app.
-# Build products live in ~/Library/Developer/PackagesDiscovery, outside the repo
+# Builds PackageHunter and installs it to ~/Applications/PackageHunter.app.
+# Build products live in ~/Library/Developer/PackageHunter, outside the repo
 # (and outside Dropbox or iCloud, which would try to sync them).
 #
 # Usage: ./build.sh            release build, install
@@ -8,7 +8,7 @@
 #        ./build.sh --open     install, then quit the running copy and open the new one
 set -euo pipefail
 here=${0:A:h}
-name="PackagesDiscovery"
+name="PackageHunter"
 scratch="$HOME/Library/Developer/$name/build"
 config=release
 [[ " $* " == *" --debug "* ]] && config=debug

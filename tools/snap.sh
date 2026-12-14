@@ -4,11 +4,11 @@
 #        APP_SNAPSHOT_PAGES=all,settings tools/snap.sh
 #        tools/snap.sh -AppleShowScrollBars Always     see the scroll bars as people with a mouse see them
 set -u
-app=~/Applications/PackagesDiscovery.app/Contents/MacOS/PackagesDiscovery
-store=/tmp/PackagesDiscovery-test.store
-shots=/tmp/PackagesDiscovery-shots
+app=~/Applications/PackageHunter.app/Contents/MacOS/PackageHunter
+store=/tmp/PackageHunter-test.store
+shots=/tmp/PackageHunter-shots
 # A crashed run leaves saved window state, and the next launch would wait on a "reopen windows?" alert.
-rm -rf ~/Library/Saved\ Application\ State/com.jalal.packagesdiscovery.savedState
+rm -rf ~/Library/Saved\ Application\ State/com.jalal.packagehunter.savedState
 # Seed data only fills an empty store, so start from nothing.
 rm -f $store $store-shm $store-wal
 rm -rf $shots
