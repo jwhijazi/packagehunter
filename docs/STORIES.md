@@ -457,6 +457,12 @@ UX:
 
 ## M4 — Maintain npm packages
 
+Test package (agreed 2026-12-14): `uuid@8.3.2` installed globally in the
+fnm prefix as the sacrificial subject for S-019 (update to the latest
+14.0.3) and S-021 (complete removal). Zero dependencies, not Core, so
+update/remove tests on it cannot break other globals; reinstalling it
+is `npm install -g uuid@8.3.2`.
+
 ### S-019 Update one package in one click
 As the user, I press Update on an npm app with a newer version and
 PackageHunter updates it for me.
