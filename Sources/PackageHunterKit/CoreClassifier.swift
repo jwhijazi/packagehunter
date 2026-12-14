@@ -46,6 +46,7 @@ public enum CoreClassifier {
         if sourceFolder.hasSuffix(".swiftpm/bin") { return true }
         if symlinkTarget.contains("/Cellar/") { return true }
         if symlinkTarget.contains("node-versions/") { return true }
+        if symlinkTarget.contains("/.local/share/uv/") { return true }
         return false
     }
 }

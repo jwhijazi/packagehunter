@@ -253,6 +253,8 @@ func coreMarking() {
     #expect(CoreClassifier.isCore(name: "python3.15", kind: .shell, sourceFolder: "/opt/homebrew/bin", symlinkTarget: ""))
     #expect(!CoreClassifier.isCore(name: "python3x", kind: .shell, sourceFolder: "/opt/homebrew/bin", symlinkTarget: ""))
     #expect(!CoreClassifier.isCore(name: "git", kind: .shell, sourceFolder: "/Users/jalal/bin", symlinkTarget: ""))
+    #expect(CoreClassifier.isCore(name: "python3.15", kind: .shell, sourceFolder: "/Users/jalal/.local/bin",
+                                  symlinkTarget: "/Users/jalal/.local/share/uv/python/cpython-3.15-macos-aarch64-none/bin/python3.15"))
 }
 
 @Test("Known folders include fnm installs, exclude Apple system folders, skip missing ones")
