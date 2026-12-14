@@ -110,6 +110,21 @@ enum SidebarItem: String, CaseIterable, Identifiable {
     }
 }
 
+/// How the list is ordered. The choice is stored and survives a restart.
+enum SortOrder: String, CaseIterable, Identifiable {
+    case name, kind, size
+
+    var id: String { rawValue }
+
+    var label: String {
+        switch self {
+        case .name: "Name"
+        case .kind: "Kind"
+        case .size: "Size"
+        }
+    }
+}
+
 /// App-wide state that menus, toolbars, and views share.
 @Observable
 final class AppModel {
@@ -125,6 +140,10 @@ final class AppModel {
     /// When set (from a detail pane's Source Folder), the list shows
     /// only that folder's apps until cleared.
     var sourceFolderFilter: String?
+    /// The stored sort choice. APP_SORT overrides it for snapshots.
+    var sortOrder: SortOrder = SortOrder(rawValue: ProcessInfo.processInfo.environment["APP_SORT"] ?? "") ?? SortOrder(rawValue: UserDefaults.standard.string(forKey: "sort.order") ?? "") ?? .name {
+        didSet { UserDefaults.standard.set(sortOrder.rawValue, forKey: "sort.order") }
+    }
     private var hasScannedThisLaunch = false
     /// Settings reopens on the last tab. Test and snapshot runs leave it alone.
     var settingsTab: SettingsTab = SettingsTab(rawValue: UserDefaults.standard.string(forKey: "settings.tab") ?? "") ?? .general {
@@ -225,7 +244,29 @@ final class AppModel {
         if !query.isEmpty {
             result = result.filter { $0.name.localizedCaseInsensitiveContains(query) }
         }
-        return result
+        return sorted(result)
+    }
+
+    /// Stable ordering. Size is largest-first so the disk hogs lead;
+    /// every order breaks ties by name.
+    func sorted(_ apps: [DiscoveredApp]) -> [DiscoveredApp] {
+        switch sortOrder {
+        case .name:
+            return apps.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+        case .kind:
+            return apps.sorted {
+                let byKind = $0.appKind.label.localizedCaseInsensitiveCompare($1.appKind.label)
+                return byKind != .orderedSame
+                    ? byKind == .orderedAscending
+                    : $0.name.localizedStandardCompare($1.name) == .orderedAscending
+            }
+        case .size:
+            return apps.sorted {
+                $0.sizeBytes != $1.sizeBytes
+                    ? $0.sizeBytes > $1.sizeBytes
+                    : $0.name.localizedStandardCompare($1.name) == .orderedAscending
+            }
+        }
     }
 
     func toggleFavorite(_ app: DiscoveredApp) {

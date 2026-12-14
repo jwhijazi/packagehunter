@@ -144,6 +144,25 @@ struct AppList: View {
         .navigationTitle(page.title)
         .toolbar {
             ToolbarItem {
+                Menu {
+                    ForEach(SortOrder.allCases) { order in
+                        Button { model.sortOrder = order } label: {
+                            HStack {
+                                Text(order.label)
+                                if model.sortOrder == order {
+                                    Spacer()
+                                    Image(systemName: "checkmark")
+                                }
+                            }
+                        }
+                    }
+                } label: {
+                    Label("Sort", systemImage: "arrow.up.arrow.down")
+                }
+                .help("Sort apps")
+                .accessibilityLabel("Sort apps")
+            }
+            ToolbarItem {
                 Button("Scan Now", systemImage: "arrow.clockwise") { model.scanNow() }
                     .help("Scan the known folders for apps (⌘R)")
                     .disabled(model.isScanning)

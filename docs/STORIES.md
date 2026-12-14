@@ -374,7 +374,7 @@ UX:
   "Sort apps"
 - Access: menu is fully keyboard operable; VoiceOver announces the
   new order ("Sorted by size, largest first")
-Status: todo
+Status: done
 
 ### S-013 Reveal in Finder
 As the user, I can open a Finder window showing the selected app's file.

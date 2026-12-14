@@ -50,6 +50,16 @@ enum SelfTest {
             check("source folder filter lists exactly that folder",
                   model.visibleApps(from: apps(), page: .all, searchText: "").map(\.name) == ["beta"])
             model.sourceFolderFilter = nil
+            let previousSort = model.sortOrder
+            model.sortOrder = .size
+            check("sort by size lists the biggest first",
+                  model.visibleApps(from: apps(), page: .all, searchText: "").map(\.name) == ["beta", "alpha"])
+            model.sortOrder = .kind
+            check("sort by kind groups npm before Shell",
+                  model.visibleApps(from: apps(), page: .all, searchText: "").map(\.name) == ["beta", "alpha"])
+            let restored = AppModel(container: model.container)
+            check("the sort choice survives a relaunch", restored.sortOrder == .kind)
+            model.sortOrder = previousSort
             check("versions and sizes survive the store",
                   apps().first { $0.name == "beta" }?.version == "1.0.0"
                     && apps().first { $0.name == "beta" }?.sizeBytes == 20
