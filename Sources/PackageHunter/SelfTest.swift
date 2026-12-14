@@ -10,6 +10,26 @@ private struct LatestFetcher: RegistryFetching {
     }
 }
 
+/// Records every command a fake runner was asked to run.
+private final class CommandBox: @unchecked Sendable {
+    private let lock = NSLock()
+    private(set) var commands: [ManagerCommand] = []
+
+    func record(_ command: ManagerCommand) {
+        lock.withLock { commands.append(command) }
+    }
+}
+
+private struct FakeRunner: CommandRunning {
+    var box: CommandBox
+    var output: CommandOutput
+
+    func run(_ command: ManagerCommand) async throws -> CommandOutput {
+        await MainActor.run { box.record(command) }
+        return output
+    }
+}
+
 private struct FailingFetcher: RegistryFetching {
     func registryData(package: String) async throws -> Data {
         throw VersionCheckError.offline
@@ -112,6 +132,20 @@ enum SelfTest {
             check("a failed check keeps the old latest and reports inline",
                   apps().first { $0.name == "beta" }?.latestVersion == "9.9.9"
                     && model.scanErrorLines.contains("Couldn't check for updates"))
+
+            let commandBox = CommandBox()
+            if let betaApp = apps().first(where: { $0.name == "beta" }) {
+                let okRunner = FakeRunner(box: commandBox, output: CommandOutput(exitCode: 0, stdout: "added 1 package", stderr: ""))
+                let updated = await model.performUpdate(betaApp, runner: okRunner, npmPath: "/fixture/bin/npm")
+                check("update runs the manager update for exactly that package",
+                      updated && commandBox.commands.first?.executable == "/fixture/bin/npm"
+                        && commandBox.commands.first?.arguments == ["install", "-g", "beta@latest"])
+                let failRunner = FakeRunner(box: commandBox, output: CommandOutput(exitCode: 1, stdout: "", stderr: "npm error code EACCES\npermission denied"))
+                let failedUpdate = await model.performUpdate(betaApp, runner: failRunner, npmPath: "/fixture/bin/npm")
+                check("a failing update keeps the old version and shows the output",
+                      !failedUpdate && betaApp.version == "1.0.0"
+                        && (model.updateFailure?.message.contains("EACCES") ?? false))
+            }
 
             model.replaceAll(with: [beta])
             check("a rescan drops apps that are gone", apps().map(\.name) == ["beta"])

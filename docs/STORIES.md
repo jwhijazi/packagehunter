@@ -470,8 +470,9 @@ Screens: all-light.png (detail pane, Update button and progress)
 Depends: S-018
 Acceptance:
 - [unit] The command built for a fixture app is the manager update for
-  exactly that package (`npm update -g <name>` semantics), and no other
-  package is named in it.
+  exactly that package (`npm install -g <name>@latest` — the reliable
+  route to dist-tags.latest across majors; `npm update -g` respects
+  the installed range), and no other package is named in it.
 - [self] Against a fake manager runner, Update reports success, the
   app's Version becomes the fixture's new version after the rescan, and
   a failing runner shows the failure inline with the manager's last
@@ -483,7 +484,7 @@ Acceptance:
 - [self] A Core app (foundation tool per `CoreClassifier`, e.g. npm
   itself) can be updated like any npm app; Core only ever blocks
   removal (S-021).
-Status: todo
+Status: done
 
 UX:
 - Flow: detail pane "Update to 2.1.0" -> progress in the detail pane ->

@@ -300,6 +300,27 @@ struct AppDetail: View {
                     }
                 }
                 Section("Actions") {
+                    if app.appKind == .npm {
+                        if model.updatingUUID == app.uuid {
+                            HStack(spacing: Space.sm) {
+                                ProgressView().controlSize(.small)
+                                Text("Updating \(app.name)…")
+                                Spacer(minLength: Space.sm)
+                                Button("Cancel") { model.cancelUpdate() }
+                            }
+                        } else {
+                            Button(app.updateAvailable ? "Update to \(app.latestVersion)" : "Update") {
+                                model.updateApp(app)
+                            }
+                            .help("Update \(app.name) to the latest version")
+                        }
+                    }
+                    if let failure = model.updateFailure, failure.uuid == app.uuid {
+                        Label(failure.message, systemImage: "exclamationmark.triangle")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .textSelection(.enabled)
+                    }
                     Button(app.isStarred ? "Remove from Favorites" : "Add to Favorites") {
                         model.toggleFavorite(app)
                     }

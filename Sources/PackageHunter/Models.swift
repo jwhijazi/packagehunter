@@ -364,6 +364,56 @@ final class AppModel {
         checkTask = nil
     }
 
+    // MARK: - Updating (S-019)
+
+    var updatingUUID: UUID?
+    var updateFailure: (uuid: UUID, message: String)?
+    private var updateTask: Task<Void, Never>?
+
+    /// Update one npm app to its latest version through npm itself,
+    /// then rescan so the new version (and cleared update state) show.
+    /// Core apps may be updated; only removal is blocked for them.
+    func updateApp(_ app: DiscoveredApp) {
+        guard app.appKind == .npm, updatingUUID == nil else { return }
+        guard let npmPath = ManagerCommands.resolveNPM(home: URL(filePath: NSHomeDirectory()), sourceFolder: app.sourceFolder) else {
+            updateFailure = (app.uuid, "Couldn't find npm to update \(app.name).")
+            return
+        }
+        updateTask = Task { @MainActor in
+            if await self.performUpdate(app, runner: ProcessCommandRunner(), npmPath: npmPath) {
+                self.scanNow()
+            }
+        }
+    }
+
+    func cancelUpdate() {
+        updateTask?.cancel()
+    }
+
+    /// One update attempt behind the `CommandRunning` seam. Returns
+    /// false (and records the failure for the detail pane) when the
+    /// manager exits non-zero or cannot be run; the app is unchanged.
+    func performUpdate(_ app: DiscoveredApp, runner: any CommandRunning, npmPath: String) async -> Bool {
+        guard app.appKind == .npm, updatingUUID == nil else { return false }
+        updatingUUID = app.uuid
+        if updateFailure?.uuid == app.uuid { updateFailure = nil }
+        let command = ManagerCommands.npmUpdate(npm: npmPath, package: app.name)
+        do {
+            let output = try await runner.run(command)
+            updatingUUID = nil
+            if output.exitCode == 0 { return true }
+            let detail = output.lastLines
+            updateFailure = (app.uuid, detail.isEmpty ? "Couldn't update \(app.name)." : "Couldn't update \(app.name).\n\(detail)")
+            return false
+        } catch {
+            updatingUUID = nil
+            if !Task.isCancelled {
+                updateFailure = (app.uuid, "Couldn't update \(app.name).")
+            }
+            return false
+        }
+    }
+
     /// Actions that need a selection stay unavailable without one
     /// (the detail pane itself only exists for a selected app).
     var hasSelection: Bool { selection != nil }
