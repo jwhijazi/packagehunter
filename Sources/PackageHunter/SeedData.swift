@@ -92,5 +92,12 @@ enum SeedData {
         // Land on the app with a dependency tree, so detail snapshots
         // show the whole inspect story at once.
         model.selection = inserted.first { $0.name == "eslint" }?.uuid
+        // Snapshot-only: present the removal confirmation for
+        // typescript, whose seeded target derives the right folder
+        // (APP_REMOVE_CONFIRM=1).
+        if ProcessInfo.processInfo.environment["APP_REMOVE_CONFIRM"] == "1" {
+            model.selection = inserted.first { $0.name == "typescript" }?.uuid
+            model.removeConfirmationUUID = model.selection
+        }
     }
 }

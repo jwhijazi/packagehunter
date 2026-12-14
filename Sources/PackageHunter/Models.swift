@@ -436,6 +436,76 @@ final class AppModel {
         }
     }
 
+    // MARK: - Removal (S-021)
+
+    /// The app whose removal confirmation is on screen, if any.
+    var removeConfirmationUUID: UUID?
+    var removingUUID: UUID?
+    var removeFailure: (uuid: UUID, message: String)?
+    private var removeTask: Task<Void, Never>?
+
+    /// The exact files removing this app deletes: its package folder
+    /// and its bin link — never shared caches or other packages.
+    /// Empty for Core and non-npm apps, which can never be removed here.
+    func removalPlan(for app: DiscoveredApp) -> [String] {
+        guard canRemove(app), app.appKind == .npm else { return [] }
+        var files: [String] = []
+        let probePath = app.symlinkTarget.isEmpty ? app.path : app.symlinkTarget
+        if let folder = ManagerCommands.packageFolder(forPath: probePath) {
+            files.append(folder)
+        }
+        if app.entryKind == .symlink {
+            files.append(app.path)
+        }
+        return Array(Set(files)).sorted()
+    }
+
+    func removeApp(_ app: DiscoveredApp) {
+        guard canRemove(app), app.appKind == .npm else { return }
+        removeConfirmationUUID = nil
+        guard let npmPath = ManagerCommands.resolveNPM(home: URL(filePath: NSHomeDirectory()), sourceFolder: app.sourceFolder) else {
+            removeFailure = (app.uuid, "Couldn't find npm to remove \(app.name).")
+            return
+        }
+        removeTask = Task { @MainActor in
+            if await self.performRemove(app, runner: ProcessCommandRunner(), npmPath: npmPath, onSuccess: { self.scanNow() }) {
+                // performRemove already handed off to the rescan.
+            }
+        }
+    }
+
+    func cancelRemove() {
+        removeTask?.cancel()
+    }
+
+    /// One removal attempt behind the `CommandRunning` seam. On
+    /// success the injected `onSuccess` runs (the UI rescans, which
+    /// drops the row; tests delete the fixture row instead).
+    func performRemove(_ app: DiscoveredApp, runner: any CommandRunning, npmPath: String,
+                       onSuccess: () async -> Void = {}) async -> Bool {
+        guard canRemove(app), app.appKind == .npm, removingUUID == nil else { return false }
+        removingUUID = app.uuid
+        if removeFailure?.uuid == app.uuid { removeFailure = nil }
+        let command = ManagerCommands.npmRemove(npm: npmPath, package: app.name)
+        do {
+            let output = try await runner.run(command)
+            removingUUID = nil
+            if output.exitCode == 0 {
+                await onSuccess()
+                return true
+            }
+            let detail = output.lastLines
+            removeFailure = (app.uuid, detail.isEmpty ? "Couldn't remove \(app.name)." : "Couldn't remove \(app.name).\n\(detail)")
+            return false
+        } catch {
+            removingUUID = nil
+            if !Task.isCancelled {
+                removeFailure = (app.uuid, "Couldn't remove \(app.name).")
+            }
+            return false
+        }
+    }
+
     /// Actions that need a selection stay unavailable without one
     /// (the detail pane itself only exists for a selected app).
     var hasSelection: Bool { selection != nil }

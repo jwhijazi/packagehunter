@@ -333,6 +333,25 @@ struct AppDetail: View {
                     Button("Check for Updates") { model.checkForUpdates(only: app) }
                         .disabled(app.appKind != .npm)
                         .help(app.appKind == .npm ? "Check this app for updates" : "Only npm apps can be checked here")
+                    if model.canRemove(app), app.appKind == .npm {
+                        if model.removingUUID == app.uuid {
+                            HStack(spacing: Space.sm) {
+                                ProgressView().controlSize(.small)
+                                Text("Removing \(app.name)…")
+                                Spacer(minLength: Space.sm)
+                                Button("Cancel") { model.cancelRemove() }
+                            }
+                        } else {
+                            Button("Remove…", role: .destructive) { model.removeConfirmationUUID = app.uuid }
+                                .help("Remove \(app.name) completely")
+                        }
+                    }
+                    if let failure = model.removeFailure, failure.uuid == app.uuid {
+                        Label(failure.message, systemImage: "exclamationmark.triangle")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .textSelection(.enabled)
+                    }
                 }
                 Section("Dependencies") {
                     dependencyRows(app.dependencyTree, depth: 0)
@@ -362,11 +381,30 @@ struct AppDetail: View {
                 }
             }
             .formStyle(.grouped)
+            .confirmationDialog("Remove \(app.name)?", isPresented: Binding(
+                get: { model.removeConfirmationUUID == app.uuid },
+                set: { if !$0 { model.removeConfirmationUUID = nil } }
+            ), titleVisibility: .visible) {
+                Button("Remove Package", role: .destructive) { model.removeApp(app) }
+                Button("Cancel", role: .cancel) {}
+            } message: {
+                Text(removalMessage(for: app, dependents: dependents))
+            }
             .gridArea("detail")
         } else {
             ContentUnavailableView("No Selection", systemImage: "sidebar.right")
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
+    }
+
+    /// The confirmation's exact file list, plus any dependents a
+    /// removal would orphan — shown before anything runs.
+    private func removalMessage(for app: DiscoveredApp, dependents: [DiscoveredApp]) -> String {
+        var text = "This will remove:\n" + model.removalPlan(for: app).joined(separator: "\n")
+        if !dependents.isEmpty {
+            text += "\n\nAlso used by: \(dependents.map(\.name).joined(separator: ", ")). They may stop working."
+        }
+        return text
     }
 
     @ViewBuilder

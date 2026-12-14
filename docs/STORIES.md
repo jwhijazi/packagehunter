@@ -542,7 +542,7 @@ Acceptance:
   `CoreClassifier`) is never offered removal: `canRemove` is false, the
   detail pane shows the Core note instead of a Remove button, and the
   confirmation flow cannot be reached for it.
-Status: todo
+Status: done
 
 UX:
 - Flow: detail pane "Remove…" (⌥⌘Delete) -> confirmation dialog listing

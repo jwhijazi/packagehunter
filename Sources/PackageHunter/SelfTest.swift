@@ -162,6 +162,19 @@ enum SelfTest {
                 try? context.save()
             }
 
+            if let betaNow = apps().first(where: { $0.name == "beta" }) {
+                check("the removal plan lists exactly its folder and bin link",
+                      model.removalPlan(for: betaNow) == ["/tmp/ph-self/bin/beta", "/tmp/ph-self/lib/node_modules/beta"])
+                let removeBox = CommandBox()
+                let removeRunner = FakeRunner(box: removeBox, output: CommandOutput(exitCode: 0, stdout: "removed 1 package", stderr: ""))
+                let removed = await model.performRemove(betaNow, runner: removeRunner, npmPath: "/fixture/bin/npm",
+                                                        onSuccess: { context.delete(betaNow); try? context.save() })
+                check("removal runs the manager uninstall for exactly that package",
+                      removed && removeBox.commands.first?.arguments == ["uninstall", "-g", "beta"])
+                check("a confirmed removal drops the row after rescan",
+                      apps().first { $0.name == "beta" } == nil)
+            }
+
             model.replaceAll(with: [beta])
             check("a rescan drops apps that are gone", apps().map(\.name) == ["beta"])
 
@@ -177,6 +190,8 @@ enum SelfTest {
                   markedBrew?.isCore == true && !(markedBrew.map { model.canRemove($0) } ?? true))
             check("regular apps stay removable",
                   apps().first { $0.name == "beta" }.map { model.canRemove($0) } == true)
+            check("core apps have no removal plan",
+                  markedBrew.map { model.removalPlan(for: $0).isEmpty } == true)
             if let markedBrew { context.delete(markedBrew); try? context.save() }
 
             let savedPasteboard = NSPasteboard.general.string(forType: .string)
