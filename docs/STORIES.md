@@ -396,7 +396,7 @@ UX:
 - Words: "Reveal in Finder", tooltip "Show the app's file in Finder"
 - Access: button is in the detail tab order; context-menu item is
   the same action, keyboard reachable via the row
-Status: todo
+Status: done
 
 ### S-014 Copy Path
 As the user, I can copy the selected app's full path to paste into a

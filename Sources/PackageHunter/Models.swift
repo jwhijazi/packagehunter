@@ -1,3 +1,4 @@
+import AppKit
 import Foundation
 import SwiftData
 import PackageHunterKit
@@ -267,6 +268,17 @@ final class AppModel {
                     : $0.name.localizedStandardCompare($1.name) == .orderedAscending
             }
         }
+    }
+
+    /// Actions that need a selection stay unavailable without one
+    /// (the detail pane itself only exists for a selected app).
+    var hasSelection: Bool { selection != nil }
+
+    /// Open Finder with the app's own file selected: the bin link for a
+    /// symlink entry, the bundle or file itself otherwise. A broken
+    /// symlink still reveals its folder, where the dead link sits.
+    func revealInFinder(_ app: DiscoveredApp) {
+        NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: app.path)])
     }
 
     func toggleFavorite(_ app: DiscoveredApp) {

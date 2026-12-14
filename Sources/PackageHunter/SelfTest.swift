@@ -36,7 +36,9 @@ enum SelfTest {
                                   version: "1.0.0", sizeBytes: 20,
                                   dependencies: [DependencyNode(name: "dep", version: "2.0.0", installed: true)])
 
+            check("with no selection, selection actions stay off", model.hasSelection == false)
             model.replaceAll(with: [alpha, beta])
+            check("with a selection, selection actions turn on", model.hasSelection)
             check("scan results are stored", apps().count == 2)
             check("a row is selected after a scan", model.selection != nil)
             check("search matches substrings case-insensitively",

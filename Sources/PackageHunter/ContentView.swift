@@ -88,6 +88,12 @@ struct AppList: View {
             ForEach(visible) { app in
                 AppRow(app: app)
                     .tag(app.id)
+                    .contextMenu {
+                        Button("Reveal in Finder") { model.revealInFinder(app) }
+                        Button(app.isStarred ? "Remove from Favorites" : "Add to Favorites") {
+                            model.toggleFavorite(app)
+                        }
+                    }
             }
         }
         .searchable(text: $searchText, prompt: "Search")
@@ -252,6 +258,8 @@ struct AppDetail: View {
                     Button(app.isStarred ? "Remove from Favorites" : "Add to Favorites") {
                         model.toggleFavorite(app)
                     }
+                    Button("Reveal in Finder") { model.revealInFinder(app) }
+                        .help("Show the app's file in Finder")
                 }
                 Section("Dependencies") {
                     dependencyRows(app.dependencyTree, depth: 0)
