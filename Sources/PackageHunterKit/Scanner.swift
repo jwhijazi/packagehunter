@@ -1,0 +1,420 @@
+import Foundation
+
+/// Where a found app came from. Labels are the words the UI shows.
+public enum AppKind: String, Codable, Sendable, CaseIterable {
+    case npm
+    case shell
+    case swift
+
+    public var label: String {
+        switch self {
+        case .npm: "npm"
+        case .shell: "Shell"
+        case .swift: "Swift"
+        }
+    }
+}
+
+/// What the file on disk is. Labels are the words the UI shows.
+public enum EntryType: String, Codable, Sendable {
+    case appBundle = "App Bundle"
+    case binary = "Binary"
+    case script = "Script"
+    case symlink = "Symlink"
+
+    public var label: String { rawValue }
+}
+
+/// One node of a package's installed dependency tree.
+public struct DependencyNode: Codable, Sendable, Equatable {
+    public var name: String
+    public var version: String
+    public var installed: Bool
+    public var isCycle: Bool
+    public var children: [DependencyNode]
+
+    public init(name: String, version: String, installed: Bool, isCycle: Bool = false, children: [DependencyNode] = []) {
+        self.name = name
+        self.version = version
+        self.installed = installed
+        self.isCycle = isCycle
+        self.children = children
+    }
+}
+
+/// One app as found on disk, before it becomes a stored DiscoveredApp.
+public struct ScannedApp: Codable, Sendable, Equatable {
+    public var name: String
+    public var kind: AppKind
+    public var path: String
+    public var sourceFolder: String
+    public var entryType: EntryType
+    public var symlinkTarget: String
+    public var version: String
+    public var sizeBytes: Int64
+    public var dependencies: [DependencyNode]
+    public var runtimeRequirement: String
+
+    public init(name: String, kind: AppKind, path: String, sourceFolder: String,
+                entryType: EntryType, symlinkTarget: String = "", version: String = "—",
+                sizeBytes: Int64 = 0, dependencies: [DependencyNode] = [],
+                runtimeRequirement: String = "") {
+        self.name = name
+        self.kind = kind
+        self.path = path
+        self.sourceFolder = sourceFolder
+        self.entryType = entryType
+        self.symlinkTarget = symlinkTarget
+        self.version = version
+        self.sizeBytes = sizeBytes
+        self.dependencies = dependencies
+        self.runtimeRequirement = runtimeRequirement
+    }
+}
+
+public struct ScanResult: Sendable {
+    public var apps: [ScannedApp]
+    /// Folders that exist but could not be read, as paths, in scan order.
+    public var unreadableFolders: [String]
+
+    public init(apps: [ScannedApp], unreadableFolders: [String]) {
+        self.apps = apps
+        self.unreadableFolders = unreadableFolders
+    }
+}
+
+/// Pure launch rule for S-003: an empty store scans once on first launch,
+/// a populated one never rescans on launch.
+public enum ScanPolicy {
+    public static func shouldScanOnLaunch(existingCount: Int, hasScannedThisLaunch: Bool) -> Bool {
+        existingCount == 0 && !hasScannedThisLaunch
+    }
+}
+
+/// One folder the scanner looks in.
+public struct ScanFolder: Sendable, Equatable {
+    public var url: URL
+    /// Entries here are Swift binaries by definition (e.g. ~/.swiftpm/bin).
+    public var isSwiftBin: Bool
+
+    public init(url: URL, isSwiftBin: Bool = false) {
+        self.url = url
+        self.isSwiftBin = isSwiftBin
+    }
+
+    /// The fixed known locations, relative to the home folder. Deliberately
+    /// never the process PATH: a Finder-launched app inherits no shell PATH
+    /// (no fnm entries), so it must find these folders itself. Apple system
+    /// folders (/usr/bin, /bin, /usr/sbin, /sbin, /System) are not scanned.
+    public static func knownFolders(home: URL) -> [ScanFolder] {
+        func homeURL(_ path: String) -> URL { home.appending(path: path, directoryHint: .isDirectory) }
+        var folders: [ScanFolder] = [
+            ScanFolder(url: URL(filePath: "/opt/homebrew/bin", directoryHint: .isDirectory)),
+            ScanFolder(url: URL(filePath: "/opt/homebrew/sbin", directoryHint: .isDirectory)),
+            ScanFolder(url: URL(filePath: "/usr/local/bin", directoryHint: .isDirectory)),
+            ScanFolder(url: homeURL(".local/bin")),
+            ScanFolder(url: homeURL(".npm-global/bin")),
+            ScanFolder(url: homeURL(".volta/bin")),
+            ScanFolder(url: homeURL(".bun/bin")),
+            ScanFolder(url: homeURL(".swiftpm/bin"), isSwiftBin: true),
+        ]
+        // Version-manager installs: fnm and nvm keep one prefix per Node
+        // version, each with its own bin folder holding node/npm links.
+        for pattern in [".local/share/fnm/node-versions", ".nvm/versions/node"] {
+            let versions = homeURL(pattern)
+            if let entries = try? FileManager.default.contentsOfDirectory(at: versions, includingPropertiesForKeys: nil) {
+                for version in entries.sorted(by: { $0.path < $1.path }) {
+                    for tail in ["installation/bin", "bin"] {
+                        let candidate = version.appending(path: tail, directoryHint: .isDirectory)
+                        if FileManager.default.fileExists(atPath: candidate.path) {
+                            folders.append(ScanFolder(url: candidate))
+                        }
+                    }
+                }
+            }
+        }
+        return folders
+    }
+}
+
+/// Scans bin folders for the apps Finder never shows. Pure Foundation
+/// logic: no SwiftUI, no SwiftData, so unit tests drive it with fixtures.
+public struct FolderScanner: Sendable {
+    public var folders: [ScanFolder]
+    // Computed, not stored: FileManager is not Sendable, and the shared
+    // instance is itself documented thread-safe for these calls.
+    private var fileManager: FileManager { .default }
+
+    public init(folders: [ScanFolder]) {
+        self.folders = folders
+    }
+
+    public func scan() -> ScanResult {
+        var apps: [ScannedApp] = []
+        var unreadable: [String] = []
+        var seenPaths = Set<String>()
+        for folder in folders {
+            guard fileManager.fileExists(atPath: folder.url.path) else { continue }
+            let entries: [URL]
+            do {
+                entries = try fileManager.contentsOfDirectory(at: folder.url, includingPropertiesForKeys: [.isSymbolicLinkKey], options: [.skipsHiddenFiles])
+            } catch {
+                unreadable.append(folder.url.path)
+                continue
+            }
+            for entry in entries.sorted(by: { $0.lastPathComponent < $1.lastPathComponent }) {
+                guard let app = scanEntry(entry, in: folder) else { continue }
+                guard seenPaths.insert(app.path).inserted else { continue }
+                apps.append(app)
+            }
+        }
+        apps.sort {
+            ($0.name.lowercased(), $0.path) < ($1.name.lowercased(), $1.path)
+        }
+        return ScanResult(apps: apps, unreadableFolders: unreadable)
+    }
+
+    // MARK: - One entry
+
+    private func scanEntry(_ entry: URL, in folder: ScanFolder) -> ScannedApp? {
+        let values = try? entry.resourceValues(forKeys: [.isSymbolicLinkKey, .isDirectoryKey, .isRegularFileKey])
+        let isSymlink = values?.isSymbolicLink ?? false
+        let isDirectory = values?.isDirectory ?? false
+        let isAppBundle = entry.pathExtension == "app" && isDirectory
+        let resolved = symlinkDestination(of: entry, isSymlink: isSymlink)
+
+        if !isAppBundle {
+            if isDirectory { return nil }
+            let executable = fileManager.isExecutableFile(atPath: entry.path)
+            // A broken symlink is still a find: it is why S-005's detail
+            // pane can say "Symlink (broken)" instead of hiding the app.
+            if !executable && !isSymlink { return nil }
+        }
+
+        let npmPackage = npmPackage(in: resolved.path)
+        let kind: AppKind
+        if folder.isSwiftBin {
+            kind = .swift
+        } else if npmPackage != nil {
+            kind = .npm
+        } else {
+            kind = .shell
+        }
+
+        let entryType: EntryType
+        if isAppBundle {
+            entryType = .appBundle
+        } else if isSymlink {
+            entryType = .symlink
+        } else if isScript(at: entry) {
+            entryType = .script
+        } else {
+            entryType = .binary
+        }
+
+        var name = ItemTitle.clean(entry.lastPathComponent)
+        var version = "—"
+        var sizeBytes: Int64 = 0
+        var dependencies: [DependencyNode] = []
+        var runtimeRequirement = ""
+
+        switch kind {
+        case .npm:
+            if let npmPackage {
+                name = ItemTitle.clean(npmPackage.name)
+                if fileManager.fileExists(atPath: npmPackage.folder.path) {
+                    sizeBytes = folderSize(npmPackage.folder)
+                    if let manifest = readManifest(npmPackage.folder) {
+                        if let v = manifest.version, !v.isEmpty { version = v }
+                        dependencies = dependencyTree(of: npmPackage.folder, manifest: manifest,
+                                                      ancestors: [npmPackage.folder.standardizedFileURL], depth: 0)
+                        runtimeRequirement = enginesRequirement(manifest)
+                    }
+                }
+            }
+        case .shell, .swift:
+            if isAppBundle {
+                sizeBytes = folderSize(entry)
+            } else if isSymlink {
+                sizeBytes = resolvedSize(resolved)
+                if kind == .shell {
+                    runtimeRequirement = runtimeFromShebang(at: resolved)
+                }
+            } else {
+                sizeBytes = fileSize(entry)
+                if entryType == .script {
+                    runtimeRequirement = runtimeFromShebang(at: entry)
+                }
+            }
+        }
+
+        return ScannedApp(
+            name: name,
+            kind: kind,
+            path: entry.path,
+            sourceFolder: folder.url.path,
+            entryType: entryType,
+            symlinkTarget: isSymlink ? resolved.path : "",
+            version: version,
+            sizeBytes: sizeBytes,
+            dependencies: dependencies,
+            runtimeRequirement: runtimeRequirement
+        )
+    }
+
+    /// The path a symlink entry points at. `resolvingSymlinksInPath()`
+    /// leaves a broken symlink unresolved, so read the destination
+    /// directly; a relative destination resolves against the folder
+    /// holding the link.
+    private func symlinkDestination(of entry: URL, isSymlink: Bool) -> URL {
+        if isSymlink,
+           let destination = try? fileManager.destinationOfSymbolicLink(atPath: entry.path) {
+            if destination.hasPrefix("/") { return URL(filePath: destination).standardizedFileURL }
+            return entry.deletingLastPathComponent().appending(path: destination).standardizedFileURL
+        }
+        return entry.resolvingSymlinksInPath().standardizedFileURL
+    }
+
+    /// If `path` passes through a `node_modules` folder, the package it
+    /// belongs to: `.../node_modules/<name>` or `.../node_modules/@scope/<name>`.
+    func npmPackage(in path: String) -> (name: String, folder: URL)? {
+        let components = path.split(separator: "/").map(String.init)
+        guard let index = components.lastIndex(of: "node_modules"),
+              index + 1 < components.count else { return nil }
+        var name = components[index + 1]
+        var count = index + 2
+        if name.hasPrefix("@"), index + 2 < components.count {
+            name += "/" + components[index + 2]
+            count = index + 3
+        }
+        let folderPath = "/" + components[..<count].joined(separator: "/")
+        return (name, URL(filePath: folderPath, directoryHint: .isDirectory))
+    }
+
+    // MARK: - Sizes (S-015)
+
+    /// Sum of regular-file sizes under a folder. Symlinks are never
+    /// followed and never counted: their target belongs to another app
+    /// (or to none), and not following them makes symlink loops harmless.
+    public func folderSize(_ folder: URL) -> Int64 {
+        var total: Int64 = 0
+        var visited = Set<String>()
+        func walk(_ dir: URL) {
+            let key = dir.standardizedFileURL.path
+            guard visited.insert(key).inserted else { return }
+            guard let entries = try? fileManager.contentsOfDirectory(at: dir, includingPropertiesForKeys: [.isSymbolicLinkKey, .isDirectoryKey, .isRegularFileKey, .fileSizeKey]) else { return }
+            for entry in entries {
+                guard let values = try? entry.resourceValues(forKeys: [.isSymbolicLinkKey, .isDirectoryKey, .isRegularFileKey, .fileSizeKey]) else { continue }
+                if values.isSymbolicLink == true { continue }
+                if values.isDirectory == true {
+                    walk(entry)
+                } else if values.isRegularFile == true {
+                    total += Int64(values.fileSize ?? 0)
+                }
+            }
+        }
+        walk(folder)
+        return total
+    }
+
+    private func fileSize(_ url: URL) -> Int64 {
+        guard let values = try? url.resourceValues(forKeys: [.fileSizeKey]) else { return 0 }
+        return Int64(values.fileSize ?? 0)
+    }
+
+    private func resolvedSize(_ resolved: URL) -> Int64 {
+        guard let values = try? resolved.resourceValues(forKeys: [.isDirectoryKey, .isRegularFileKey]) else { return 0 }
+        if values.isDirectory == true { return folderSize(resolved) }
+        if values.isRegularFile == true { return fileSize(resolved) }
+        return 0
+    }
+
+    // MARK: - Manifests and the dependency tree (S-016, S-017)
+
+    struct Manifest: Decodable {
+        var name: String?
+        var version: String?
+        var dependencies: [String: String]?
+        var engines: [String: String]?
+    }
+
+    func readManifest(_ packageFolder: URL) -> Manifest? {
+        let url = packageFolder.appending(path: "package.json")
+        guard let data = try? Data(contentsOf: url),
+              let manifest = try? JSONDecoder().decode(Manifest.self, from: data) else { return nil }
+        return manifest
+    }
+
+    private func enginesRequirement(_ manifest: Manifest) -> String {
+        guard let engines = manifest.engines, !engines.isEmpty else { return "" }
+        return engines.sorted(by: { $0.key < $1.key }).map { "\($0.key) \($0.value)" }.joined(separator: ", ")
+    }
+
+    /// The full installed tree: a package's declared dependencies, each
+    /// resolved against nested `node_modules` first, then hoisted ones in
+    /// ancestor `node_modules` folders (how npm installs globals).
+    func dependencyTree(of packageFolder: URL, manifest: Manifest, ancestors: [URL], depth: Int) -> [DependencyNode] {
+        guard depth < 12 else { return [] }
+        let declared = (manifest.dependencies ?? [:]).keys.sorted()
+        return declared.map { dependencyName in
+            guard let resolved = resolveDependency(dependencyName, from: packageFolder) else {
+                return DependencyNode(name: dependencyName, version: "—", installed: false)
+            }
+            let childManifest = readManifest(resolved)
+            let version = childManifest?.version ?? "—"
+            let key = resolved.standardizedFileURL
+            if ancestors.contains(key) {
+                return DependencyNode(name: dependencyName, version: version, installed: true, isCycle: true)
+            }
+            var children: [DependencyNode] = []
+            if let childManifest {
+                children = dependencyTree(of: resolved, manifest: childManifest,
+                                          ancestors: ancestors + [key], depth: depth + 1)
+            }
+            return DependencyNode(name: dependencyName, version: version, installed: true, children: children)
+        }
+    }
+
+    private func resolveDependency(_ name: String, from packageFolder: URL) -> URL? {
+        let parts = name.split(separator: "/").map(String.init)
+        var dir = packageFolder.standardizedFileURL
+        for _ in 0..<8 {
+            var candidate = dir.appending(path: "node_modules", directoryHint: .isDirectory)
+            for part in parts { candidate.appendPathComponent(part) }
+            if fileManager.fileExists(atPath: candidate.path) { return candidate }
+            let parent = dir.deletingLastPathComponent()
+            if parent.path == dir.path { break }
+            dir = parent
+        }
+        return nil
+    }
+
+    // MARK: - Scripts and runtimes (S-002 entry types, S-017 runtime line)
+
+    private func shebangLine(at url: URL) -> String? {
+        guard let handle = try? FileHandle(forReadingFrom: url) else { return nil }
+        defer { try? handle.close() }
+        guard let data = try? handle.read(upToCount: 512), !data.isEmpty else { return nil }
+        let text = String(decoding: data, as: UTF8.self)
+        guard let firstLine = text.split(separator: "\n", omittingEmptySubsequences: false).first,
+              firstLine.hasPrefix("#!") else { return nil }
+        return String(firstLine)
+    }
+
+    func isScript(at url: URL) -> Bool {
+        shebangLine(at: url) != nil
+    }
+
+    /// "python3" from `#!/usr/bin/env python3`, "bash" from `#!/bin/bash`.
+    func runtimeFromShebang(at url: URL) -> String {
+        guard let line = shebangLine(at: url) else { return "" }
+        let tokens = line.dropFirst(2).split(whereSeparator: \.isWhitespace).map(String.init)
+        guard let first = tokens.first else { return "" }
+        let base = (first as NSString).lastPathComponent
+        if base == "env" {
+            guard tokens.count > 1 else { return "" }
+            return (tokens[1] as NSString).lastPathComponent
+        }
+        return base
+    }
+}
