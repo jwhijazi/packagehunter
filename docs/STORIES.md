@@ -28,7 +28,7 @@ Acceptance:
 - [self] Seed data contains only apps a scan could find (names, kinds,
   paths in known folders, plausible versions and sizes); no starred/to-do
   sample data remains.
-Status: todo
+Status: done
 
 UX:
 - Flow: app opens -> sidebar "All Apps" selected -> list of seeded/found apps
@@ -62,7 +62,7 @@ Acceptance:
   store.
 - [snap] While scanning, the list area shows "Scanning…" with the count
   found so far, and Scan Now is disabled.
-Status: todo
+Status: done
 
 UX:
 - Flow: toolbar "Scan Now" (⌘R) -> "Scanning…" appears -> rows appear ->
@@ -88,7 +88,7 @@ Acceptance:
   "Scan Now" button as the first action.
 - [manual] Quit and relaunch after a scan: the list is still there and no
   scan starts.
-Status: todo
+Status: done
 
 UX:
 - Flow: launch -> empty store -> scan starts automatically ->
@@ -113,7 +113,7 @@ Acceptance:
 - [self] Scan (fixture with A) → delete A from fixture → Scan (fixture
   empty) leaves 0 apps from that folder, and apps from other folders
   untouched.
-Status: todo
+Status: done
 
 UX:
 - Flow: toolbar "Scan Now" (⌘R) -> list rebuilds in place -> vanished
@@ -141,9 +141,11 @@ Acceptance:
   (`<prefix>/lib/node_modules` + `<prefix>/bin`) and per-version installs
   under fnm (`~/.local/share/fnm/node-versions/*/installation`), found
   by globbing the folder, not by reading npm config or the environment.
-- [manual] On this Mac, a scan lists `brew` and `git` as Shell and the
-  fnm-provided `node`/`npm` commands as npm.
-Status: todo
+- [manual] On this Mac, a scan lists `brew` as Shell and the
+  fnm-provided `node`/`npm`/`corepack` commands (node Shell, the rest
+  npm). `git` here is `/usr/bin/git`, a system folder the scanner
+  deliberately excludes, so it correctly does not appear.
+Status: done
 
 UX:
 - Flow: scan (S-002) -> each row shows its Kind label next to its name
@@ -166,7 +168,7 @@ Acceptance:
 - [snap] With nothing selected, the detail column shows "No Selection".
 - [snap] A long path truncates in the field with the full path in its
   tooltip.
-Status: todo
+Status: done
 
 UX:
 - Flow: click/arrow to a row -> detail updates in the right-hand column
@@ -190,7 +192,7 @@ Acceptance:
   app count with no scan run.
 - [manual] Quit and relaunch the installed app: yesterday's list is
   intact and no scan overwrites it.
-Status: todo
+Status: done
 
 UX:
 - Flow: launch -> stored list shown as-is -> Scan Now (⌘R) only when asked
@@ -213,7 +215,7 @@ Acceptance:
 - [unit] A single-file binary or script reports its own file size.
 - [snap] Size on Disk reads in human units ("412 MB", "18 KB"), and an
   unreadable folder in the tree shows the size of what could be read.
-Status: todo
+Status: done
 
 UX:
 - Flow: scan (S-002) -> Size on Disk filled per app -> visible in the
@@ -235,7 +237,7 @@ Acceptance:
   "—" (no guessing in v1).
 - [snap] The detail pane shows the Version for an npm app and "—" for a
   shell app.
-Status: todo
+Status: done
 
 UX:
 - Flow: scan (S-002) -> Version filled where known -> detail pane (S-006)
@@ -264,7 +266,7 @@ Acceptance:
   `Needs: node >=18`) when the field exists.
 - [snap] The tree indents by depth, expands/collapses per branch, and a
   deep fixture tree stays readable in light and dark.
-Status: todo
+Status: done
 
 UX:
 - Flow: select an app (S-006) -> "Dependencies" section in the detail

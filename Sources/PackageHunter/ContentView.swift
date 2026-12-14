@@ -1,3 +1,4 @@
+import PackageHunterKit
 import SwiftData
 import SwiftUI
 
@@ -9,15 +10,16 @@ struct ContentView: View {
         NavigationSplitView {
             sidebar
         } content: {
-            ItemList(page: model.sidebar ?? .all)
+            AppList(page: model.sidebar ?? .all)
                 .navigationSplitViewColumnWidth(min: 260, ideal: 320)
         } detail: {
-            ItemDetail()
+            AppDetail()
         }
         .task {
             SeedData.insertIfRequested(into: model)
             SelfTest.runIfRequested(model: model)
             Snapshot.runIfRequested(model: model, openSettings: openSettings)
+            model.scanOnLaunchIfNeeded()
         }
     }
 
@@ -31,61 +33,208 @@ struct ContentView: View {
     }
 }
 
-struct ItemList: View {
+struct AppList: View {
     @Environment(AppModel.self) private var model
-    @Environment(\.modelContext) private var context
-    @Query(sort: \Item.createdAt, order: .reverse) private var items: [Item]
+    @Query(sort: \DiscoveredApp.name) private var apps: [DiscoveredApp]
     let page: SidebarItem
 
-    private var visible: [Item] {
-        page == .starred ? items.filter(\.isStarred) : items
-    }
-
     var body: some View {
-        @Bindable var model = model
-        List(visible, selection: $model.selection) { item in
-            Label(item.title, systemImage: item.isStarred ? "star.fill" : "circle")
-                .tag(item.id)
-                .contextMenu {
-                    Button("Delete", role: .destructive) { context.delete(item) }
+        List {
+            if model.isScanning {
+                HStack(spacing: Space.sm) {
+                    ProgressView().controlSize(.small)
+                    Text("Scanning… \(model.scannedCount) found")
+                        .foregroundStyle(.secondary)
                 }
-        }
-        .overlay {
-            if visible.isEmpty {
-                ContentUnavailableView(
-                    "No Items",
-                    systemImage: page.symbol,
-                    description: Text("Press Command-N to add one.")
-                )
+                .padding(.vertical, Space.xs)
+            }
+            ForEach(apps) { app in
+                AppRow(app: app)
+                    .tag(app.id)
             }
         }
+        .overlay {
+            if !model.isScanning && apps.isEmpty {
+                ContentUnavailableView {
+                    Label("No Apps Found", systemImage: page.symbol)
+                } description: {
+                    Text("PackageHunter scans the folders where npm, shell, and Swift tools install.")
+                } actions: {
+                    Button("Scan Now") { model.scanNow() }
+                        .buttonStyle(.borderedProminent)
+                }
+            }
+        }
+        .safeAreaInset(edge: .bottom) {
+            if !model.scanErrorLines.isEmpty {
+                VStack(alignment: .leading, spacing: Space.xs) {
+                    ForEach(model.scanErrorLines, id: \.self) { line in
+                        Label(line, systemImage: "exclamationmark.triangle")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(Space.md)
+            }
+        }
+        .gridArea("apps")
         .navigationTitle(page.title)
         .toolbar {
             ToolbarItem {
-                Button("New Item", systemImage: "plus") { model.addItem() }
-                    .help("Add an item (Command-N)")
+                Button("Scan Now", systemImage: "arrow.clockwise") { model.scanNow() }
+                    .help("Scan the known folders for apps (⌘R)")
+                    .disabled(model.isScanning)
             }
         }
     }
 }
 
-struct ItemDetail: View {
-    @Environment(AppModel.self) private var model
-    @Query private var items: [Item]
+struct AppRow: View {
+    let app: DiscoveredApp
 
     var body: some View {
-        if let item = items.first(where: { $0.id == model.selection }) {
-            @Bindable var item = item
+        HStack(spacing: Space.sm) {
+            Image(systemName: app.symbol)
+                .foregroundStyle(Palette.accentText)
+            VStack(alignment: .leading, spacing: Space.xs) {
+                Text(app.name)
+                Text(app.appKind.label)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+            Spacer(minLength: Space.sm)
+            if app.isStarred {
+                Image(systemName: "star.fill")
+                    .foregroundStyle(Palette.accentText)
+                    .accessibilityLabel("Favorite")
+            }
+        }
+    }
+}
+
+struct AppDetail: View {
+    @Environment(AppModel.self) private var model
+    @Query(sort: \DiscoveredApp.name) private var apps: [DiscoveredApp]
+
+    var body: some View {
+        if let app = apps.first(where: { $0.id == model.selection }) {
             Form {
-                TextField("Title", text: $item.title)
-                Toggle("Starred", isOn: $item.isStarred)
-                TextField("Notes", text: $item.notes, axis: .vertical)
-                    .lineLimit(4...)
+                Section {
+                    LabeledContent("Kind") { Text(app.appKind.label) }
+                    LabeledContent("Path") {
+                        Text(app.path)
+                            .lineLimit(1)
+                            .truncationMode(.middle)
+                            .help(app.path)
+                    }
+                    LabeledContent("Source Folder") {
+                        Text(app.sourceFolder)
+                            .lineLimit(1)
+                            .truncationMode(.middle)
+                            .help(app.sourceFolder)
+                    }
+                    LabeledContent("Entry Type") { Text(app.entryKind.label) }
+                    if app.entryKind == .symlink {
+                        LabeledContent("Symlink Target") {
+                            Text(app.symlinkTarget)
+                                .lineLimit(1)
+                                .truncationMode(.middle)
+                                .help(app.symlinkTarget)
+                        }
+                    }
+                    if app.isBrokenSymlink {
+                        Label("Symlink target is missing", systemImage: "exclamationmark.triangle")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                    LabeledContent("Version") { Text(app.version) }
+                    LabeledContent("Size on Disk") {
+                        if app.sizeBytes > 0 {
+                            Text(ByteCountFormatter.string(fromByteCount: app.sizeBytes, countStyle: .file))
+                        } else {
+                            Text("—").help("Size couldn't be read")
+                        }
+                    }
+                    if !app.runtimeRequirement.isEmpty {
+                        LabeledContent("Needs") { Text(app.runtimeRequirement) }
+                    }
+                }
+                Section("Dependencies") {
+                    dependencyRows(app.dependencyTree, depth: 0)
+                }
             }
             .formStyle(.grouped)
-            } else {
+            .gridArea("detail")
+        } else {
             ContentUnavailableView("No Selection", systemImage: "sidebar.right")
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+    }
+
+    @ViewBuilder
+    private func dependencyRows(_ nodes: [DependencyNode], depth: Int) -> some View {
+        if nodes.isEmpty {
+            Text("No dependencies")
+                .foregroundStyle(.secondary)
+        } else {
+            ForEach(Array(nodes.enumerated()), id: \.offset) { _, node in
+                DependencyRow(node: node, depth: depth)
+            }
+        }
+    }
+}
+
+struct DependencyRow: View {
+    let node: DependencyNode
+    let depth: Int
+    @State private var expanded = true
+
+    // A hand-rolled disclosure: DisclosureGroup inside a grouped Form
+    // right-aligns its children. Indent by depth on the 4 pt grid, with
+    // a chevron button only where a branch can fold.
+    var body: some View {
+        VStack(alignment: .leading, spacing: Space.xs) {
+            HStack(spacing: Space.sm) {
+                if node.children.isEmpty {
+                    Spacer().frame(width: Space.lg)
+                } else {
+                    Button { expanded.toggle() } label: {
+                        Image(systemName: "chevron.right")
+                            .rotationEffect(expanded ? .degrees(90) : .zero)
+                    }
+                    .buttonStyle(.plain)
+                    .frame(width: Space.lg)
+                    .help(expanded ? "Collapse" : "Expand")
+                    .accessibilityLabel(expanded ? "Collapse \(node.name)" : "Expand \(node.name)")
                 }
+                label
+            }
+            if expanded {
+                ForEach(Array(node.children.enumerated()), id: \.offset) { _, child in
+                    DependencyRow(node: child, depth: depth + 1)
+                }
+            }
+        }
+        .padding(.leading, CGFloat(depth) * Space.lg)
+        .onAppear { expanded = depth == 0 }
+    }
+
+    private var label: some View {
+        HStack(spacing: Space.sm) {
+            Text(node.name)
+            if !node.installed {
+                Text("Not installed")
+                    .foregroundStyle(.secondary)
+            } else if node.version != "—" {
+                Text(node.version)
+                    .foregroundStyle(.secondary)
+            }
+            if node.isCycle {
+                Text("(cycle)")
+                    .foregroundStyle(.secondary)
+            }
+        }
+        .accessibilityLabel("level \(depth + 1), \(node.name), version \(node.version)")
     }
 }

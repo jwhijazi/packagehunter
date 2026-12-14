@@ -2,37 +2,92 @@ import Foundation
 import SwiftData
 import PackageHunterKit
 
+/// One installed thing PackageHunter found on this Mac. The scanner
+/// (PackageHunterKit) rebuilds these rows on every scan; PackageHunter
+/// itself only adds what the user does here (currently: nothing but the
+/// star, kept across rescans by path).
 @Model
-final class Item {
-    var title: String
-    var notes: String = ""
+final class DiscoveredApp {
+    var name: String
+    var kind: String = AppKind.shell.rawValue
+    var path: String = ""
+    var sourceFolder: String = ""
+    var entryType: String = EntryType.binary.rawValue
+    var symlinkTarget: String = ""
+    var version: String = "—"
+    var sizeBytes: Int64 = 0
+    var dependenciesJSON: String = "[]"
+    var runtimeRequirement: String = ""
     var isStarred: Bool = false
     var createdAt: Date = Date.now
     /// A stable id for links, sync, and the agent CLI.
     var uuid: UUID = UUID()
 
-    init(title: String) {
-        self.title = title
+    init(name: String) {
+        self.name = name
+    }
+
+    init(scanned: ScannedApp) {
+        name = scanned.name
+        kind = scanned.kind.rawValue
+        path = scanned.path
+        sourceFolder = scanned.sourceFolder
+        entryType = scanned.entryType.rawValue
+        symlinkTarget = scanned.symlinkTarget
+        version = scanned.version
+        sizeBytes = scanned.sizeBytes
+        runtimeRequirement = scanned.runtimeRequirement
+        if let data = try? JSONEncoder().encode(scanned.dependencies),
+           let text = String(data: data, encoding: .utf8) {
+            dependenciesJSON = text
+        }
+    }
+
+    var appKind: AppKind {
+        get { AppKind(rawValue: kind) ?? .shell }
+        set { kind = newValue.rawValue }
+    }
+
+    var entryKind: EntryType {
+        get { EntryType(rawValue: entryType) ?? .binary }
+        set { entryType = newValue.rawValue }
+    }
+
+    var dependencyTree: [DependencyNode] {
+        guard let data = dependenciesJSON.data(using: .utf8),
+              let decoded = try? JSONDecoder().decode([DependencyNode].self, from: data) else { return [] }
+        return decoded
+    }
+
+    var isBrokenSymlink: Bool {
+        entryKind == .symlink && !symlinkTarget.isEmpty
+            && !FileManager.default.fileExists(atPath: symlinkTarget)
+    }
+
+    var symbol: String {
+        switch appKind {
+        case .npm: "shippingbox"
+        case .shell: entryKind == .appBundle ? "app.badge" : "terminal"
+        case .swift: "swift"
+        }
     }
 }
 
 /// The sidebar pages. Snapshot mode walks through every case.
 enum SidebarItem: String, CaseIterable, Identifiable {
-    case all, starred
+    case all
 
     var id: String { rawValue }
 
     var title: String {
         switch self {
-        case .all: "All Items"
-        case .starred: "Starred"
+        case .all: "All Apps"
         }
     }
 
     var symbol: String {
         switch self {
         case .all: "tray"
-        case .starred: "star"
         }
     }
 }
@@ -43,6 +98,13 @@ final class AppModel {
     let container: ModelContainer
     var sidebar: SidebarItem? = .all
     var selection: PersistentIdentifier?
+    /// True while a scan runs off the main thread. The list shows
+    /// "Scanning… <count> found" from this and `scannedCount`.
+    var isScanning = false
+    var scannedCount = 0
+    /// One line per folder that exists but could not be read (S-002).
+    var scanErrorLines: [String] = []
+    private var hasScannedThisLaunch = false
     /// Settings reopens on the last tab. Test and snapshot runs leave it alone.
     var settingsTab: SettingsTab = SettingsTab(rawValue: UserDefaults.standard.string(forKey: "settings.tab") ?? "") ?? .general {
         didSet { if !Store.isOverridden { UserDefaults.standard.set(settingsTab.rawValue, forKey: "settings.tab") } }
@@ -50,12 +112,83 @@ final class AppModel {
 
     init(container: ModelContainer) {
         self.container = container
+        // Snapshot-only state: lets a snapshot run capture the scanning
+        // face of the list deterministically (APP_FORCE_SCANNING=1).
+        if ProcessInfo.processInfo.environment["APP_FORCE_SCANNING"] == "1" {
+            isScanning = true
+            hasScannedThisLaunch = true
+        }
     }
 
-    func addItem(title: String = "") {
-        let item = Item(title: ItemTitle.clean(title))
-        if sidebar == .starred { item.isStarred = true }
-        container.mainContext.insert(item)
-        selection = item.id
+    // MARK: - Scanning
+
+    /// First launch on an empty store scans once by itself (S-003);
+    /// a populated store, a self-test run, never rescans on launch.
+    func scanOnLaunchIfNeeded() {
+        guard !SelfTest.requested else { return }
+        // Snapshot/test runs can freeze the store as seeded (empty-state captures).
+        guard ProcessInfo.processInfo.environment["APP_DISABLE_SCAN"] != "1" else { return }
+        let context = container.mainContext
+        let existing = (try? context.fetchCount(FetchDescriptor<DiscoveredApp>())) ?? 0
+        guard ScanPolicy.shouldScanOnLaunch(existingCount: existing, hasScannedThisLaunch: hasScannedThisLaunch) else { return }
+        scanNow()
+    }
+
+    func scanNow() {
+        guard !isScanning else { return }
+        isScanning = true
+        hasScannedThisLaunch = true
+        scannedCount = 0
+        scanErrorLines = []
+        let home = URL(filePath: NSHomeDirectory(), directoryHint: .isDirectory)
+        let folders = ScanFolder.knownFolders(home: home)
+        Task { @MainActor in
+            let result = await Task.detached(priority: .userInitiated) { [folders] in
+                FolderScanner(folders: folders).scan { count in
+                    Task { @MainActor in self.scannedCount = count }
+                }
+            }.value
+            finishScan(result)
+        }
+    }
+
+    private func finishScan(_ result: ScanResult) {
+        replaceAll(with: result.apps)
+        scanErrorLines = result.unreadableFolders.map { "Couldn't read \($0)" }
+        scannedCount = result.apps.count
+        isScanning = false
+    }
+
+    /// Replace every stored app with a fresh scan. Stars survive by path
+    /// (S-011's Favorites, early); the selection follows its path, else
+    /// falls back to the first row, so a rescan never strands it (S-004).
+    func replaceAll(with scanned: [ScannedApp]) {
+        let context = container.mainContext
+        let existing = (try? context.fetch(FetchDescriptor<DiscoveredApp>())) ?? []
+        let starredByPath = Dictionary(existing.map { ($0.path, $0.isStarred) }, uniquingKeysWith: { first, _ in first })
+        let uuidByPath = Dictionary(existing.map { ($0.path, $0.uuid) }, uniquingKeysWith: { first, _ in first })
+        let selectedPath = existing.first { $0.id == selection }?.path
+
+        for app in existing { context.delete(app) }
+        var inserted: [DiscoveredApp] = []
+        for item in scanned {
+            let app = DiscoveredApp(scanned: item)
+            if let starred = starredByPath[item.path] { app.isStarred = starred }
+            if let uuid = uuidByPath[item.path] { app.uuid = uuid }
+            context.insert(app)
+            inserted.append(app)
+        }
+        try? context.save()
+
+        if let selectedPath, let kept = inserted.first(where: { $0.path == selectedPath }) {
+            selection = kept.id
+        } else {
+            selection = inserted.first?.id
+        }
+    }
+
+    func insertScanned(_ scanned: ScannedApp) {
+        container.mainContext.insert(DiscoveredApp(scanned: scanned))
+        try? container.mainContext.save()
     }
 }

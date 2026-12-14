@@ -26,21 +26,38 @@ enum SelfTest {
         Task {
             try? await Task.sleep(for: .seconds(0.5))
             let context = model.container.mainContext
-            func items() -> [Item] { (try? context.fetch(FetchDescriptor<Item>())) ?? [] }
+            func apps() -> [DiscoveredApp] { (try? context.fetch(FetchDescriptor<DiscoveredApp>())) ?? [] }
 
-            let before = items().count
-            model.addItem()
-            check("New Item adds one item", items().count == before + 1)
-            check("the new item is selected", model.selection != nil)
+            let alpha = ScannedApp(name: "alpha", kind: .shell, path: "/tmp/ph-self/alpha",
+                                   sourceFolder: "/tmp/ph-self", entryType: .binary, sizeBytes: 10)
+            let beta = ScannedApp(name: "beta", kind: .npm, path: "/tmp/ph-self/bin/beta",
+                                  sourceFolder: "/tmp/ph-self/bin", entryType: .symlink,
+                                  symlinkTarget: "/tmp/ph-self/lib/node_modules/beta/bin/beta",
+                                  version: "1.0.0", sizeBytes: 20,
+                                  dependencies: [DependencyNode(name: "dep", version: "2.0.0", installed: true)])
 
-            if let item = items().first(where: { $0.id == model.selection }) {
-                item.isStarred.toggle()
-                check("starring an item marks it starred", item.isStarred)
-                context.delete(item)
+            model.replaceAll(with: [alpha, beta])
+            check("scan results are stored", apps().count == 2)
+            check("a row is selected after a scan", model.selection != nil)
+            check("versions and sizes survive the store",
+                  apps().first { $0.name == "beta" }?.version == "1.0.0"
+                    && apps().first { $0.name == "beta" }?.sizeBytes == 20
+                    && apps().first { $0.name == "beta" }?.dependencyTree.first?.name == "dep")
+
+            if let app = apps().first(where: { $0.name == "alpha" }) {
+                app.isStarred = true
                 try? context.save()
-                check("deleting the item removes it", items().count == before)
             }
-            check("titles are cleaned", ItemTitle.clean("  Buy   milk ") == "Buy milk")
+            model.replaceAll(with: [alpha, beta])
+            check("a rescan keeps the star on apps that remain",
+                  apps().first { $0.name == "alpha" }?.isStarred == true)
+
+            model.replaceAll(with: [beta])
+            check("a rescan drops apps that are gone", apps().map(\.name) == ["beta"])
+
+            let reopened = (try? context.fetch(FetchDescriptor<DiscoveredApp>())) ?? []
+            check("results survive in the store", reopened.map(\.name) == ["beta"])
+            check("names are cleaned", ItemTitle.clean("  Buy   milk ") == "Buy milk")
 
             print(failures == 0 ? "SELFTEST PASS \(count) checks" : "SELFTEST FAIL \(failures) of \(count) checks")
             finish(code: failures == 0 ? 0 : 1)

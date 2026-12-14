@@ -149,7 +149,7 @@ public struct FolderScanner: Sendable {
         self.folders = folders
     }
 
-    public func scan() -> ScanResult {
+    public func scan(onProgress: (@Sendable (Int) -> Void)? = nil) -> ScanResult {
         var apps: [ScannedApp] = []
         var unreadable: [String] = []
         var seenPaths = Set<String>()
@@ -166,6 +166,7 @@ public struct FolderScanner: Sendable {
                 guard let app = scanEntry(entry, in: folder) else { continue }
                 guard seenPaths.insert(app.path).inserted else { continue }
                 apps.append(app)
+                onProgress?(apps.count)
             }
         }
         apps.sort {
@@ -262,17 +263,22 @@ public struct FolderScanner: Sendable {
         )
     }
 
-    /// The path a symlink entry points at. `resolvingSymlinksInPath()`
-    /// leaves a broken symlink unresolved, so read the destination
-    /// directly; a relative destination resolves against the folder
-    /// holding the link.
+    /// The final path a symlink entry points at, following chains
+    /// (`docker → xbin/docker → docker-tools`). `resolvingSymlinksInPath()`
+    /// leaves a broken symlink unresolved, so read destinations directly;
+    /// a relative destination resolves against the folder holding the
+    /// link. The loop ends at a non-link or at a missing target (its
+    /// lexical path), which is what broken-link classification needs.
     private func symlinkDestination(of entry: URL, isSymlink: Bool) -> URL {
-        if isSymlink,
-           let destination = try? fileManager.destinationOfSymbolicLink(atPath: entry.path) {
-            if destination.hasPrefix("/") { return URL(filePath: destination).standardizedFileURL }
-            return entry.deletingLastPathComponent().appending(path: destination).standardizedFileURL
+        guard isSymlink else { return entry.resolvingSymlinksInPath().standardizedFileURL }
+        var current = entry
+        for _ in 0..<10 {
+            guard let destination = try? fileManager.destinationOfSymbolicLink(atPath: current.path) else { break }
+            current = destination.hasPrefix("/")
+                ? URL(filePath: destination).standardizedFileURL
+                : current.deletingLastPathComponent().appending(path: destination).standardizedFileURL
         }
-        return entry.resolvingSymlinksInPath().standardizedFileURL
+        return current
     }
 
     /// If `path` passes through a `node_modules` folder, the package it

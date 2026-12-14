@@ -6,7 +6,9 @@ import SwiftUI
 //   PackageHunter                      the app
 //   APP_STORE=<file> PackageHunter     use another database (tests, experiments)
 //   APP_SNAPSHOT=<dir> PackageHunter   save a PNG of every sidebar page and Settings tab in light and dark mode, then quit
-//   APP_SEED=1 PackageHunter           fill an empty /tmp store with sample items (tools/snap.sh)
+//   APP_SEED=1 PackageHunter           fill an empty /tmp store with sample apps (tools/snap.sh)
+//   APP_FORCE_SCANNING=1 PackageHunter show the list's scanning state (snapshots)
+//   APP_DISABLE_SCAN=1 PackageHunter   never scan on launch (empty-state snapshots)
 //   PackageHunter --selftest           run the self-test on a /tmp store and quit with 0 or 1 (tools/selftest.sh)
 //   APP_ACCENT=<id> PackageHunter      run with another accent from Theme.all (UI/Theme.swift)
 //   APP_GRID=1 PackageHunter           draw the 8 pt grid and the layout probes over the window
@@ -31,8 +33,8 @@ struct PackageHunterApp: App {
             SidebarCommands()
             ToolbarCommands()
             CommandGroup(replacing: .newItem) {
-                Button("New Item") { model.addItem() }
-                    .keyboardShortcut("n")
+                Button("Scan Now") { model.scanNow() }
+                    .keyboardShortcut("r", modifiers: [.command])
             }
         }
 
@@ -78,7 +80,7 @@ enum Store {
 
     static func makeContainer() -> ModelContainer {
         do {
-            return try ModelContainer(for: Item.self, configurations: ModelConfiguration(url: url))
+            return try ModelContainer(for: DiscoveredApp.self, configurations: ModelConfiguration(url: url))
         } catch {
             fatalError("Could not open the database at \(url.path): \(error)")
         }

@@ -1,10 +1,12 @@
 import Foundation
 import SwiftData
+import PackageHunterKit
 
 /// Sample data for snapshots: APP_SEED=1 with APP_STORE in /tmp fills an empty
-/// store with realistic items (short and long titles, starred and not).
-/// Replace these with your app's own types. Seed only what a person can
-/// create in the app, or the snapshots show features no one can use.
+/// store with apps in the shapes a scan finds on a real Mac (npm links from
+/// fnm, Homebrew links, a shell script, a Swift bin entry, a broken npm
+/// link), sizes and versions included. Seed only what a scan can produce;
+/// snapshots must never show features no one can reach.
 @MainActor
 enum SeedData {
     static func insertIfRequested(into model: AppModel) {
@@ -14,23 +16,67 @@ enum SeedData {
             return
         }
         let context = model.container.mainContext
-        guard ((try? context.fetchCount(FetchDescriptor<Item>())) ?? 0) == 0 else { return }
-        let samples: [(String, Bool)] = [
-            ("Book the dentist", false),
-            ("Read the article about local-first software and write down three ideas worth trying", true),
-            ("Renew passport", false),
-            ("Plan the weekend trip", true),
-            ("Call Anna", false),
-            ("Back up the photo library to the external drive before the trip", false),
-            ("Groceries", false),
-            ("Draft the quarterly review", true),
+        guard ((try? context.fetchCount(FetchDescriptor<DiscoveredApp>())) ?? 0) == 0 else { return }
+
+        let fnm = "/Users/jalal/.local/share/fnm/node-versions/v22.22.3/installation"
+        let samples: [ScannedApp] = [
+            ScannedApp(
+                name: "typescript", kind: .npm,
+                path: "\(fnm)/bin/tsc", sourceFolder: "\(fnm)/bin",
+                entryType: .symlink, symlinkTarget: "\(fnm)/lib/node_modules/typescript/bin/tsc",
+                version: "5.9.3", sizeBytes: 39_000_000, runtimeRequirement: "node >=14.17"),
+            ScannedApp(
+                name: "eslint", kind: .npm,
+                path: "\(fnm)/bin/eslint", sourceFolder: "\(fnm)/bin",
+                entryType: .symlink, symlinkTarget: "\(fnm)/lib/node_modules/npm/bin/npm-cli.js",
+                version: "9.0.0", sizeBytes: 25_000_000,
+                dependencies: [
+                    DependencyNode(name: "@eslint/eslintrc", version: "3.0.0", installed: true, children: [
+                        DependencyNode(name: "ajv", version: "6.12.6", installed: true),
+                        DependencyNode(name: "minimatch", version: "—", installed: false),
+                    ]),
+                    DependencyNode(name: "espree", version: "10.0.0", installed: true),
+                ],
+                runtimeRequirement: "node ^18.18.0 || ^20.9.0 || >=21.1.0"),
+            ScannedApp(
+                name: "node", kind: .shell,
+                path: "\(fnm)/bin/node", sourceFolder: "\(fnm)/bin",
+                entryType: .binary, sizeBytes: 84_000_000),
+            ScannedApp(
+                name: "git", kind: .shell,
+                path: "/opt/homebrew/bin/git", sourceFolder: "/opt/homebrew/bin",
+                entryType: .symlink, symlinkTarget: "/opt/homebrew/Cellar/git/2.48.1/bin/git",
+                sizeBytes: 14_000_000),
+            ScannedApp(
+                name: "brew", kind: .shell,
+                path: "/opt/homebrew/bin/brew", sourceFolder: "/opt/homebrew/bin",
+                entryType: .symlink, symlinkTarget: "/opt/homebrew/Homebrew/bin/brew",
+                sizeBytes: 2_500_000),
+            ScannedApp(
+                name: "backup.py", kind: .shell,
+                path: "/Users/jalal/.local/bin/backup.py", sourceFolder: "/Users/jalal/.local/bin",
+                entryType: .script, sizeBytes: 4_096, runtimeRequirement: "python3"),
+            ScannedApp(
+                name: "swiftformat", kind: .swift,
+                path: "/Users/jalal/.swiftpm/bin/swiftformat", sourceFolder: "/Users/jalal/.swiftpm/bin",
+                entryType: .symlink, symlinkTarget: "/Users/jalal/Developer/swiftformat/.build/release/swiftformat",
+                sizeBytes: 8_000_000),
+            ScannedApp(
+                name: "gone", kind: .npm,
+                path: "\(fnm)/bin/gone", sourceFolder: "\(fnm)/bin",
+                entryType: .symlink, symlinkTarget: "\(fnm)/lib/node_modules/gone/bin/gone"),
         ]
+
+        var inserted: [DiscoveredApp] = []
         for (index, sample) in samples.enumerated() {
-            let item = Item(title: sample.0)
-            item.isStarred = sample.1
-            item.createdAt = Date.now.addingTimeInterval(Double(-index) * 3_600)
-            context.insert(item)
+            let app = DiscoveredApp(scanned: sample)
+            app.createdAt = Date.now.addingTimeInterval(Double(-index) * 3_600)
+            context.insert(app)
+            inserted.append(app)
         }
         try? context.save()
+        // Land on the app with a dependency tree, so detail snapshots
+        // show the whole inspect story at once.
+        model.selection = inserted.first { $0.name == "eslint" }?.id
     }
 }

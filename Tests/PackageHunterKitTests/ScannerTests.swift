@@ -43,6 +43,16 @@ struct Fixture {
         return url
     }
 
+    /// A link whose stored destination is exactly `destinationPath`
+    /// (relative stays relative, as `ln -s` shops leave them).
+    @discardableResult
+    func linkRaw(_ relative: String, destinationPath: String) -> URL {
+        let url = root.appending(path: relative)
+        try! fm.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try! fm.createSymbolicLink(atPath: url.path, withDestinationPath: destinationPath)
+        return url
+    }
+
     func url(_ relative: String) -> URL { root.appending(path: relative) }
 }
 
@@ -170,6 +180,24 @@ func brokenSymlinks() {
     #expect(byName["gone"]?.kind == .npm)
     #expect(byName["gone"]?.entryType == .symlink)
     #expect(byName["gone"]?.version == "—")
+}
+
+@Test("A symlink chain resolves to the final file and counts its size once")
+func symlinkChain() {
+    let fx = Fixture()
+    defer { fx.cleanup() }
+    fx.write("real/docker-tools", "0123456789", executable: true)
+    // The chain OrbStack-like: bin/docker -> ../xbin/docker -> ../real/docker-tools,
+    // each hop stored relative to the folder holding its link.
+    fx.linkRaw("xbin/docker", destinationPath: "../real/docker-tools")
+    fx.linkRaw("bin/docker", destinationPath: "../xbin/docker")
+
+    let result = FolderScanner(folders: [ScanFolder(url: fx.url("bin"))]).scan()
+    #expect(result.apps.count == 1)
+    #expect(result.apps.first?.name == "docker")
+    #expect(result.apps.first?.entryType == .symlink)
+    #expect(result.apps.first?.symlinkTarget.hasSuffix("real/docker-tools") == true)
+    #expect(result.apps.first?.sizeBytes == 10)
 }
 
 @Test("Known folders include fnm installs, exclude Apple system folders, skip missing ones")
