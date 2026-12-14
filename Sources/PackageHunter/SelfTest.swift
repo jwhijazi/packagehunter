@@ -39,6 +39,9 @@ enum SelfTest {
             model.replaceAll(with: [alpha, beta])
             check("scan results are stored", apps().count == 2)
             check("a row is selected after a scan", model.selection != nil)
+            check("search matches substrings case-insensitively",
+                  model.visibleApps(from: apps(), page: .all, searchText: "ALPH").map(\.name) == ["alpha"]
+                    && model.visibleApps(from: apps(), page: .all, searchText: "  ").count == 2)
             check("versions and sizes survive the store",
                   apps().first { $0.name == "beta" }?.version == "1.0.0"
                     && apps().first { $0.name == "beta" }?.sizeBytes == 20

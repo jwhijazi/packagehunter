@@ -294,7 +294,17 @@ Acceptance:
 - [snap] A search with no matches shows "No Apps Match “<text>”" and a
   "Clear Search" button.
 - [self] Search matches substrings case-insensitively.
-Status: todo
+UX:
+- Flow: ⌘F or click Search -> type -> list narrows per character ->
+  clear (✕ in field) -> full list returns
+- Surface: inline search field bound to the list (input people repeat
+  while they watch the result)
+- States: no matches "No Apps Match “<text>”" with "Clear Search"
+  button; empty text = the page's normal list
+- Words: prompt "Search", "No Apps Match", button "Clear Search"
+- Access: ⌘F focuses the field; Escape clears and returns focus to
+  the list; VoiceOver reads the match count
+Status: done
 
 ### S-010 One sidebar page per Kind
 As the user, I open the npm page and see only npm apps.
@@ -307,6 +317,18 @@ Acceptance:
 - [self] Page counts equal the per-Kind counts in the store.
 - [self] Filtering by Source Folder (from the detail pane) lists exactly
   that folder's apps.
+UX:
+- Flow: sidebar Kind page -> only that Kind lists; detail pane Source
+  Folder value is a button -> chip above the list shows the folder ->
+  "Clear" removes the filter
+- Surface: sidebar pages (collections people return to); the Source
+  Folder filter appears inline as a chip row in the list
+- States: empty Kind page "No <Kind> Apps Found" + "Scan Now"; filter
+  chip reads the folder path with a "Clear" button beside it
+- Words: pages "All Apps", "npm", "Shell", "Swift"; button "Clear",
+  tooltip "Show only apps from this folder"
+- Access: pages are sidebar rows (arrow keys); the chip's Clear is a
+  real button with the folder in its VoiceOver label
 Status: todo
 
 ### S-011 Favorite an app
@@ -318,6 +340,18 @@ Acceptance:
   star; the Favorites sidebar page lists exactly the starred apps.
 - [self] Starring, rescanning (the app still exists), and unstarring all
   behave; a rescan keeps the star on apps that remain.
+UX:
+- Flow: star button on the row, or "Add to Favorites" in the detail
+  pane -> star fills -> app appears on the Favorites page; same
+  buttons again remove it
+- Surface: inline buttons on the row and in the detail column (S-006)
+- States: starred shows filled star in row and detail, whatever page
+  is open; Favorites page empty reads "No Favorites" +
+  "Star an app to pin it here."
+- Words: tooltips "Add to Favorites" / "Remove from Favorites",
+  page "Favorites"
+- Access: star buttons carry full labels (not just the glyph);
+  VoiceOver reads "typescript, npm, Favorite" state
 Status: todo
 
 ### S-012 Sort the list
@@ -329,6 +363,17 @@ Acceptance:
 - [snap] The sort menu (Name, Kind, Size) reorders rows within a second,
   in light and dark.
 - [self] Sorting is stable and survives a restart via the stored choice.
+UX:
+- Flow: toolbar Sort menu -> Name / Kind / Size -> list reorders at
+  once and stays that way next launch
+- Surface: inline menu in the toolbar (changes one value, the order,
+  on screen)
+- States: a checkmark sits beside the current order; Size is
+  largest-first so disk hogs lead
+- Words: menu "Sort", items "Name", "Kind", "Size", tooltip
+  "Sort apps"
+- Access: menu is fully keyboard operable; VoiceOver announces the
+  new order ("Sorted by size, largest first")
 Status: todo
 
 ### S-013 Reveal in Finder
@@ -339,6 +384,18 @@ Acceptance:
 - [manual] The detail pane's "Reveal in Finder" button and the row's
   context-menu item open Finder with the app's path selected.
 - [self] The command is disabled with no selection.
+UX:
+- Flow: detail pane "Reveal in Finder", or row context menu ->
+  Finder window opens with the app's file selected -> back in
+  PackageHunter the selection is unchanged
+- Surface: button in the detail column's Actions section (acts on
+  the selection, S-006); same item in the row's context menu
+- States: with no selection the detail pane is S-006's "No Selection"
+  (no button exists to press); a broken symlink still reveals its
+  bin folder, where the dead link sits
+- Words: "Reveal in Finder", tooltip "Show the app's file in Finder"
+- Access: button is in the detail tab order; context-menu item is
+  the same action, keyboard reachable via the row
 Status: todo
 
 ### S-014 Copy Path
@@ -349,6 +406,16 @@ Depends: S-006
 Acceptance:
 - [self] Copy Path puts the exact path string on the pasteboard.
 - [snap] The button has tooltip "Copy the app's path (⌥⌘C)".
+UX:
+- Flow: detail pane "Copy Path" (⌥⌘C), or row context menu -> path
+  lands on the clipboard -> paste into any terminal
+- Surface: button in the detail column's Actions section beside
+  Reveal in Finder; same item in the row's context menu
+- States: pressed = clipboard holds the exact Path field text;
+  no selection = no button (S-006 empty state)
+- Words: "Copy Path", tooltip "Copy the app's path (⌥⌘C)"
+- Access: ⌥⌘C copies the selection from anywhere in the window;
+  VoiceOver announces "Path copied" 
 Status: todo
 
 ## M3 — Check for updates

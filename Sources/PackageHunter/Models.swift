@@ -187,6 +187,15 @@ final class AppModel {
         }
     }
 
+    /// The apps a page shows: the page's own filtering, then the search
+    /// text (substring, case-insensitive). One funnel for the list, so
+    /// pages, search, and (later) sorting and favorites agree.
+    func visibleApps(from apps: [DiscoveredApp], page: SidebarItem, searchText: String) -> [DiscoveredApp] {
+        let query = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !query.isEmpty else { return apps }
+        return apps.filter { $0.name.localizedCaseInsensitiveContains(query) }
+    }
+
     func insertScanned(_ scanned: ScannedApp) {
         container.mainContext.insert(DiscoveredApp(scanned: scanned))
         try? container.mainContext.save()

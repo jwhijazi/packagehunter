@@ -37,6 +37,17 @@ struct AppList: View {
     @Environment(AppModel.self) private var model
     @Query(sort: \DiscoveredApp.name) private var apps: [DiscoveredApp]
     let page: SidebarItem
+    // APP_SEARCH pre-fills the field so snapshots can show a search
+    // in flight (tools/snap.sh never types).
+    @State private var searchText = ProcessInfo.processInfo.environment["APP_SEARCH"] ?? ""
+
+    private var visible: [DiscoveredApp] {
+        model.visibleApps(from: apps, page: page, searchText: searchText)
+    }
+
+    private var trimmedSearch: String {
+        searchText.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
 
     var body: some View {
         @Bindable var model = model
@@ -49,20 +60,30 @@ struct AppList: View {
                 }
                 .padding(.vertical, Space.xs)
             }
-            ForEach(apps) { app in
+            ForEach(visible) { app in
                 AppRow(app: app)
                     .tag(app.id)
             }
         }
+        .searchable(text: $searchText, prompt: "Search")
         .overlay {
-            if !model.isScanning && apps.isEmpty {
-                ContentUnavailableView {
-                    Label("No Apps Found", systemImage: page.symbol)
-                } description: {
-                    Text("PackageHunter scans the folders where npm, shell, and Swift tools install.")
-                } actions: {
-                    Button("Scan Now") { model.scanNow() }
-                        .buttonStyle(.borderedProminent)
+            if !model.isScanning && visible.isEmpty {
+                if trimmedSearch.isEmpty {
+                    ContentUnavailableView {
+                        Label("No Apps Found", systemImage: page.symbol)
+                    } description: {
+                        Text("PackageHunter scans the folders where npm, shell, and Swift tools install.")
+                    } actions: {
+                        Button("Scan Now") { model.scanNow() }
+                            .buttonStyle(.borderedProminent)
+                    }
+                } else {
+                    ContentUnavailableView {
+                        Label("No Apps Match “\(trimmedSearch)”", systemImage: "magnifyingglass")
+                    } actions: {
+                        Button("Clear Search") { searchText = "" }
+                            .buttonStyle(.borderedProminent)
+                    }
                 }
             }
         }
