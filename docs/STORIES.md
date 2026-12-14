@@ -508,7 +508,7 @@ Acceptance:
   "Nothing else found depends on this".
 - [snap] The detail pane's "Used By" section lists each dependent app
   with its Kind; choosing one selects that app in the list.
-Status: todo
+Status: done
 
 UX:
 - Flow: select an app -> "Used By" section under Dependencies -> click

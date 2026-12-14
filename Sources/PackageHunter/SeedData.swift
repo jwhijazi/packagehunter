@@ -62,6 +62,12 @@ enum SeedData {
                 entryType: .symlink, symlinkTarget: "/Users/jalal/Developer/swiftformat/.build/release/swiftformat",
                 sizeBytes: 8_000_000),
             ScannedApp(
+                name: "mycli", kind: .npm,
+                path: "\(fnm)/bin/mycli", sourceFolder: "\(fnm)/bin",
+                entryType: .symlink, symlinkTarget: "\(fnm)/lib/node_modules/mycli/cli.js",
+                version: "1.0.0", sizeBytes: 1_000_000,
+                dependencies: [DependencyNode(name: "eslint", version: "9.0.0", installed: true)]),
+            ScannedApp(
                 name: "gone", kind: .npm,
                 path: "\(fnm)/bin/gone", sourceFolder: "\(fnm)/bin",
                 entryType: .symlink, symlinkTarget: "\(fnm)/lib/node_modules/gone/bin/gone"),

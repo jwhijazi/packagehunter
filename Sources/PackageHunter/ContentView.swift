@@ -241,6 +241,7 @@ struct AppDetail: View {
 
     var body: some View {
         if let app = apps.first(where: { $0.uuid == model.selection }) {
+            let dependents = model.usedBy(app, among: apps)
             Form {
                 Section {
                     LabeledContent("Kind") { Text(app.appKind.label) }
@@ -335,6 +336,29 @@ struct AppDetail: View {
                 }
                 Section("Dependencies") {
                     dependencyRows(app.dependencyTree, depth: 0)
+                    if dependents.isEmpty {
+                        Text("Nothing else found depends on this")
+                            .foregroundStyle(.secondary)
+                    } else {
+                        Text("Used By")
+                            .font(.subheadline.weight(.semibold))
+                        ForEach(dependents) { dependent in
+                            Button {
+                                model.sidebar = .all
+                                model.selection = dependent.uuid
+                            } label: {
+                                HStack {
+                                    Text(dependent.name)
+                                    Spacer(minLength: Space.sm)
+                                    Text(dependent.appKind.label)
+                                        .foregroundStyle(.secondary)
+                                }
+                                .contentShape(Rectangle())
+                            }
+                            .buttonStyle(.borderless)
+                            .accessibilityLabel("Select \(dependent.name)")
+                        }
+                    }
                 }
             }
             .formStyle(.grouped)

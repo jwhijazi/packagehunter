@@ -56,6 +56,19 @@ func flattenNames() {
     #expect(flattenDependencyNames(tree) == ["a", "b", "c"])
 }
 
+@Test("Used By finds dependents transitively, sorted, excluding itself")
+func usedByAnalyzer() {
+    let entries: [(name: String, dependencyNames: Set<String>)] = [
+        ("a", ["b", "c"]),
+        ("b", ["c"]),
+        ("c", []),
+        ("d", ["x"]),
+    ]
+    #expect(dependentNames(of: "c", among: entries) == ["a", "b"])
+    #expect(dependentNames(of: "a", among: entries) == [])
+    #expect(dependentNames(of: "missing", among: entries) == [])
+}
+
 @Test("Process runner really runs a command and captures its output")
 func processRunner() async throws {
     let runner = ProcessCommandRunner()

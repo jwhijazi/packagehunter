@@ -74,6 +74,17 @@ final class DiscoveredApp {
         return decoded
     }
 
+    /// Flattened dependency names, cached like the tree itself so
+    /// Used By lookups never re-walk a 20k-node tree per render.
+    @Transient var cachedDependencyNames: Set<String>?
+
+    var dependencyNames: Set<String> {
+        if let cachedDependencyNames { return cachedDependencyNames }
+        let names = flattenDependencyNames(dependencyTree)
+        cachedDependencyNames = names
+        return names
+    }
+
     var updateAvailable: Bool {
         guard !latestVersion.isEmpty, version != "—",
               let latest = Semver(string: latestVersion),
@@ -362,6 +373,17 @@ final class AppModel {
         }
         isCheckingUpdates = false
         checkTask = nil
+    }
+
+    // MARK: - Used By (S-020)
+
+    /// The found apps whose dependency tree contains `app`, sorted by
+    /// name. The data behind the detail pane's Used By section and
+    /// S-021's before-you-remove warning.
+    func usedBy(_ app: DiscoveredApp, among apps: [DiscoveredApp]) -> [DiscoveredApp] {
+        let names = Set(dependentNames(of: app.name, among: apps.map { (name: $0.name, dependencyNames: $0.dependencyNames) }))
+        return apps.filter { names.contains($0.name) && $0.uuid != app.uuid }
+            .sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
     }
 
     // MARK: - Updating (S-019)

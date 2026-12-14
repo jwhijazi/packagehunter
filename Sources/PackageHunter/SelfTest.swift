@@ -147,6 +147,21 @@ enum SelfTest {
                         && (model.updateFailure?.message.contains("EACCES") ?? false))
             }
 
+            model.insertScanned(ScannedApp(name: "gamma", kind: .npm, path: "/tmp/ph-self/bin/gamma",
+                                            sourceFolder: "/tmp/ph-self/bin", entryType: .symlink,
+                                            symlinkTarget: "/tmp/ph-self/lib/node_modules/gamma/cli.js",
+                                            dependencies: [DependencyNode(name: "beta", version: "1.0.0", installed: true)]))
+            if let betaNow = apps().first(where: { $0.name == "beta" }) {
+                check("used by lists the apps that depend on a package",
+                      model.usedBy(betaNow, among: apps()).map(\.name) == ["gamma"])
+            }
+            if let gamma = apps().first(where: { $0.name == "gamma" }) {
+                check("nothing depends on a package nobody needs",
+                      model.usedBy(gamma, among: apps()).isEmpty)
+                context.delete(gamma)
+                try? context.save()
+            }
+
             model.replaceAll(with: [beta])
             check("a rescan drops apps that are gone", apps().map(\.name) == ["beta"])
 

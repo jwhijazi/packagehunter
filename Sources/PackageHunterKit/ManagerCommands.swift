@@ -82,6 +82,16 @@ public func flattenDependencyNames(_ nodes: [DependencyNode]) -> Set<String> {
     return names
 }
 
+/// Which found apps depend on a package, by name — the reverse of a
+/// dependency tree. Entries carry pre-flattened name sets so callers
+/// never re-walk a 20k-node tree per render.
+public func dependentNames(of package: String, among entries: [(name: String, dependencyNames: Set<String>)]) -> [String] {
+    entries
+        .filter { $0.name != package && $0.dependencyNames.contains(package) }
+        .map(\.name)
+        .sorted { $0.localizedStandardCompare($1) == .orderedAscending }
+}
+
 public struct CommandOutput: Sendable, Equatable {
     public var exitCode: Int32
     public var stdout: String
