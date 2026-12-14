@@ -131,7 +131,9 @@ enum SortOrder: String, CaseIterable, Identifiable {
 final class AppModel {
     let container: ModelContainer
     var sidebar: SidebarItem? = .all
-    var selection: PersistentIdentifier?
+    /// The selected app's stable uuid (not its PersistentIdentifier,
+    /// which changes on save and would strand the selection at rescans).
+    var selection: UUID?
     /// True while a scan runs off the main thread. The list shows
     /// "Scanning… <count> found" from this and `scannedCount`.
     var isScanning = false
@@ -200,15 +202,16 @@ final class AppModel {
         isScanning = false
     }
 
-    /// Replace every stored app with a fresh scan. Stars survive by path
-    /// (S-011's Favorites, early); the selection follows its path, else
-    /// falls back to the first row, so a rescan never strands it (S-004).
+    /// Replace every stored app with a fresh scan. Stars and uuids
+    /// survive by path, so the selection (a uuid) keeps pointing at the
+    /// same app; if that app vanished, selection falls to the first row
+    /// (S-004).
     func replaceAll(with scanned: [ScannedApp]) {
         let context = container.mainContext
         let existing = (try? context.fetch(FetchDescriptor<DiscoveredApp>())) ?? []
         let starredByPath = Dictionary(existing.map { ($0.path, $0.isStarred) }, uniquingKeysWith: { first, _ in first })
         let uuidByPath = Dictionary(existing.map { ($0.path, $0.uuid) }, uniquingKeysWith: { first, _ in first })
-        let selectedPath = existing.first { $0.id == selection }?.path
+        let selectedUUID = selection
 
         for app in existing { context.delete(app) }
         var inserted: [DiscoveredApp] = []
@@ -221,10 +224,10 @@ final class AppModel {
         }
         try? context.save()
 
-        if let selectedPath, let kept = inserted.first(where: { $0.path == selectedPath }) {
-            selection = kept.id
+        if let selectedUUID, inserted.contains(where: { $0.uuid == selectedUUID }) {
+            selection = selectedUUID
         } else {
-            selection = inserted.first?.id
+            selection = inserted.first?.uuid
         }
     }
 

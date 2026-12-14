@@ -58,8 +58,8 @@ struct AppList: View {
     /// the first visible row, so the detail pane never shows an app
     /// that is not in the current list.
     private func pruneSelection() {
-        guard !visible.contains(where: { $0.id == model.selection }) else { return }
-        model.selection = visible.first?.id
+        guard !visible.contains(where: { $0.uuid == model.selection }) else { return }
+        model.selection = visible.first?.uuid
     }
 
     var body: some View {
@@ -87,7 +87,7 @@ struct AppList: View {
             }
             ForEach(visible) { app in
                 AppRow(app: app)
-                    .tag(app.id)
+                    .tag(app.uuid)
                     .contextMenu {
                         Button("Reveal in Finder") { model.revealInFinder(app) }
                         Button("Copy Path") { model.copyPath(app) }
@@ -209,7 +209,7 @@ struct AppDetail: View {
     @Query(sort: \DiscoveredApp.name) private var apps: [DiscoveredApp]
 
     var body: some View {
-        if let app = apps.first(where: { $0.id == model.selection }) {
+        if let app = apps.first(where: { $0.uuid == model.selection }) {
             Form {
                 Section {
                     LabeledContent("Kind") { Text(app.appKind.label) }

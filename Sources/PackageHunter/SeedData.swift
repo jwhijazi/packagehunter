@@ -80,6 +80,6 @@ enum SeedData {
         try? context.save()
         // Land on the app with a dependency tree, so detail snapshots
         // show the whole inspect story at once.
-        model.selection = inserted.first { $0.name == "eslint" }?.id
+        model.selection = inserted.first { $0.name == "eslint" }?.uuid
     }
 }
