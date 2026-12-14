@@ -205,6 +205,18 @@ enum SelfTest {
                   markedBrew.map { model.removalPlan(for: $0).isEmpty } == true)
             if let markedBrew { context.delete(markedBrew); try? context.save() }
 
+            // A pre-S-030 stored row: Shell kind, Cellar target, no
+            // version. Refresh must reclassify it Homebrew in place.
+            model.insertScanned(ScannedApp(name: "hello", kind: .shell, path: "/opt/homebrew/bin/hello",
+                                            sourceFolder: "/opt/homebrew/bin", entryType: .symlink,
+                                            symlinkTarget: "/opt/homebrew/Cellar/hello/2.12.3/bin/hello"))
+            model.refreshCoreMarking()
+            let reclassified = apps().first { $0.name == "hello" }
+            check("stored shell rows reclassify as Homebrew on launch",
+                  reclassified?.appKind == .brew && reclassified?.formula == "hello"
+                    && reclassified?.version == "2.12.3" && reclassified?.isCore == false)
+            if let reclassified { context.delete(reclassified); try? context.save() }
+
             let savedPasteboard = NSPasteboard.general.string(forType: .string)
             if let betaApp = apps().first(where: { $0.name == "beta" }) {
                 model.copyPath(betaApp)

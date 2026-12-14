@@ -43,10 +43,10 @@ enum SeedData {
                 path: "\(fnm)/bin/node", sourceFolder: "\(fnm)/bin",
                 entryType: .binary, sizeBytes: 84_000_000, isCore: true),
             ScannedApp(
-                name: "git", kind: .shell,
+                name: "git", kind: .brew,
                 path: "/opt/homebrew/bin/git", sourceFolder: "/opt/homebrew/bin",
                 entryType: .symlink, symlinkTarget: "/opt/homebrew/Cellar/git/2.48.1/bin/git",
-                sizeBytes: 14_000_000),
+                version: "2.48.1", sizeBytes: 14_000_000, formula: "git"),
             ScannedApp(
                 name: "brew", kind: .shell,
                 path: "/opt/homebrew/bin/brew", sourceFolder: "/opt/homebrew/bin",

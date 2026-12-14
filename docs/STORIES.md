@@ -569,15 +569,15 @@ UX:
 
 ## M5 — Homebrew
 
-Test subject (to agree before S-031 manual steps): a tiny sacrificial
-formula with no dependents, installed only for update/remove tests —
-`hello` is the candidate (`brew install hello`, one binary, nothing
-depends on it, reinstallable in seconds).
+Test subject (agreed and installed 2026-12-14): `hello` 2.12.3 via
+`brew install hello` — one binary, no dependents, reinstallable in
+seconds; the sacrificial formula for S-031's manual update/remove
+steps.
 
 ### S-030 Recognize Homebrew apps
 As the user, I see Homebrew formulae as their own Kind with their real
 version and full on-disk size, instead of anonymous shell links.
-Screens: homebrew-light.png, all-light.png (seeded git row)
+Screens: brew-light.png, all-light.png (seeded git row)
 Depends: S-011 (pages), S-015, S-016
 Acceptance:
 - [unit] A bin symlink into `<prefix>/Cellar/<formula>/<version>/…`
@@ -594,7 +594,7 @@ Acceptance:
 - [snap] The sidebar gains a "Homebrew" page listing only Homebrew
   apps; rows read "Homebrew" as their Kind and the detail Version
   shows the Cellar version.
-Status: todo
+Status: done
 
 UX:
 - Flow: scan or launch -> Homebrew rows carry the Homebrew Kind ->

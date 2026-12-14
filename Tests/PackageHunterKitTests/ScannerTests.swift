@@ -257,6 +257,36 @@ func coreMarking() {
                                   symlinkTarget: "/Users/jalal/.local/share/uv/python/cpython-3.15-macos-aarch64-none/bin/python3.15"))
 }
 
+@Test("Homebrew links classify by Cellar formula and version, sized by the formula dir")
+func homebrewClassification() {
+    let fx = Fixture()
+    defer { fx.cleanup() }
+    // openssl@4 formula: bin file (6 bytes) plus a data file (5) in the
+    // version dir — Size on Disk must be the whole directory, not the
+    // linked binary alone.
+    fx.write("prefix/Cellar/openssl@4/4.1.1/bin/openssl", "123456", executable: true)
+    fx.write("prefix/Cellar/openssl@4/4.1.1/share/data.txt", "12345")
+    fx.link("prefix/bin/openssl", to: fx.url("prefix/Cellar/openssl@4/4.1.1/bin/openssl").path)
+    // The brew binary itself targets Homebrew/bin — outside the Cellar.
+    fx.write("prefix/Homebrew/bin/brew", "#!/bin/bash\n", executable: true)
+    fx.link("prefix/bin/brew", to: fx.url("prefix/Homebrew/bin/brew").path)
+
+    let result = FolderScanner(folders: [ScanFolder(url: fx.url("prefix/bin"))]).scan()
+    let byName = Dictionary(uniqueKeysWithValues: result.apps.map { ($0.name, $0) })
+
+    #expect(byName["openssl"]?.kind == .brew)
+    #expect(byName["openssl"]?.formula == "openssl@4")
+    #expect(byName["openssl"]?.version == "4.1.1")
+    #expect(byName["openssl"]?.sizeBytes == 11)
+    #expect(byName["brew"]?.kind == .shell)
+    #expect(byName["brew"]?.formula.isEmpty == true)
+
+    #expect(BrewClassifier.classify(resolvedPath: "/opt/homebrew/Cellar/hello/2.12.3/bin/hello")
+        == BrewInfo(formula: "hello", version: "2.12.3", cellarPath: "/opt/homebrew/Cellar/hello/2.12.3"))
+    #expect(BrewClassifier.classify(resolvedPath: "/opt/homebrew/Homebrew/bin/brew") == nil)
+    #expect(AppKind.brew.label == "Homebrew")
+}
+
 @Test("Known folders include fnm installs, exclude Apple system folders, skip missing ones")
 func knownFolders() {
     let fx = Fixture()

@@ -5,12 +5,14 @@ public enum AppKind: String, Codable, Sendable, CaseIterable {
     case npm
     case shell
     case swift
+    case brew
 
     public var label: String {
         switch self {
         case .npm: "npm"
         case .shell: "Shell"
         case .swift: "Swift"
+        case .brew: "Homebrew"
         }
     }
 }
@@ -57,11 +59,14 @@ public struct ScannedApp: Codable, Sendable, Equatable {
     /// True for foundation tools (brew, node, npm, …) that must never
     /// be offered removal. See `CoreClassifier`.
     public var isCore: Bool
+    /// The Homebrew formula identifier (`openssl@4`) for brew apps;
+    /// empty for other kinds. Bin names differ from formulae here.
+    public var formula: String
 
     public init(name: String, kind: AppKind, path: String, sourceFolder: String,
                 entryType: EntryType, symlinkTarget: String = "", version: String = "—",
                 sizeBytes: Int64 = 0, dependencies: [DependencyNode] = [],
-                runtimeRequirement: String = "", isCore: Bool = false) {
+                runtimeRequirement: String = "", isCore: Bool = false, formula: String = "") {
         self.name = name
         self.kind = kind
         self.path = path
@@ -73,6 +78,7 @@ public struct ScannedApp: Codable, Sendable, Equatable {
         self.dependencies = dependencies
         self.runtimeRequirement = runtimeRequirement
         self.isCore = isCore
+        self.formula = formula
     }
 }
 
@@ -197,9 +203,12 @@ public struct FolderScanner: Sendable {
         }
 
         let npmPackage = Self.npmPackage(in: resolved.path)
+        let brewInfo = BrewClassifier.classify(resolvedPath: resolved.path)
         let kind: AppKind
         if folder.isSwiftBin {
             kind = .swift
+        } else if brewInfo != nil {
+            kind = .brew
         } else if npmPackage != nil {
             kind = .npm
         } else {
@@ -222,8 +231,15 @@ public struct FolderScanner: Sendable {
         var sizeBytes: Int64 = 0
         var dependencies: [DependencyNode] = []
         var runtimeRequirement = ""
+        var formula = ""
 
         switch kind {
+        case .brew:
+            if let brewInfo {
+                formula = brewInfo.formula
+                version = brewInfo.version
+                sizeBytes = folderSize(URL(filePath: brewInfo.cellarPath, directoryHint: .isDirectory))
+            }
         case .npm:
             if let npmPackage {
                 name = ItemTitle.clean(npmPackage.name)
@@ -265,7 +281,8 @@ public struct FolderScanner: Sendable {
             sizeBytes: sizeBytes,
             dependencies: dependencies,
             runtimeRequirement: runtimeRequirement,
-            isCore: CoreClassifier.isCore(name: name, kind: kind, sourceFolder: folder.url.path, symlinkTarget: symlinkTarget)
+            isCore: CoreClassifier.isCore(name: name, kind: kind, sourceFolder: folder.url.path, symlinkTarget: symlinkTarget),
+            formula: formula
         )
     }
 

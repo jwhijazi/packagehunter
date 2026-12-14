@@ -25,6 +25,8 @@ final class DiscoveredApp {
     /// Foundation tools (brew, node, npm…) are Core: updatable through
     /// their manager, never removable from here. See CoreClassifier.
     var isCore: Bool = false
+    /// Homebrew formula identifier (`openssl@4`); empty for other kinds.
+    var formula: String = ""
     var isStarred: Bool = false
     var createdAt: Date = Date.now
     /// A stable id for links, sync, and the agent CLI.
@@ -45,6 +47,7 @@ final class DiscoveredApp {
         sizeBytes = scanned.sizeBytes
         runtimeRequirement = scanned.runtimeRequirement
         isCore = scanned.isCore
+        formula = scanned.formula
         if let data = try? JSONEncoder().encode(scanned.dependencies),
            let text = String(data: data, encoding: .utf8) {
             dependenciesJSON = text
@@ -102,13 +105,14 @@ final class DiscoveredApp {
         case .npm: "shippingbox"
         case .shell: entryKind == .appBundle ? "app.badge" : "terminal"
         case .swift: "swift"
+        case .brew: "cup.and.saucer"
         }
     }
 }
 
 /// The sidebar pages. Snapshot mode walks through every case.
 enum SidebarItem: String, CaseIterable, Identifiable {
-    case all, favorites, npm, shell, swift
+    case all, favorites, npm, shell, swift, brew
 
     var id: String { rawValue }
 
@@ -119,6 +123,7 @@ enum SidebarItem: String, CaseIterable, Identifiable {
         case .npm: AppKind.npm.label
         case .shell: AppKind.shell.label
         case .swift: AppKind.swift.label
+        case .brew: AppKind.brew.label
         }
     }
 
@@ -129,6 +134,7 @@ enum SidebarItem: String, CaseIterable, Identifiable {
         case .npm: "shippingbox"
         case .shell: "terminal"
         case .swift: "swift"
+        case .brew: "cup.and.saucer"
         }
     }
 
@@ -139,6 +145,7 @@ enum SidebarItem: String, CaseIterable, Identifiable {
         case .npm: .npm
         case .shell: .shell
         case .swift: .swift
+        case .brew: .brew
         }
     }
 }
@@ -554,13 +561,23 @@ final class AppModel {
         !app.isCore
     }
 
-    /// Recompute Core marking from stored fields, so installs from
-    /// before the classifier existed get marked without a rescan.
+    /// Recompute Core marking and Homebrew classification from stored
+    /// fields, so installs from before either classifier existed get
+    /// marked without a rescan.
     func refreshCoreMarking() {
         let context = container.mainContext
         let all = (try? context.fetch(FetchDescriptor<DiscoveredApp>())) ?? []
         var changed = false
         for app in all {
+            if app.appKind == .shell {
+                let target = app.symlinkTarget.isEmpty ? app.path : app.symlinkTarget
+                if let brew = BrewClassifier.classify(resolvedPath: target) {
+                    app.appKind = .brew
+                    app.formula = brew.formula
+                    if app.version == "—" { app.version = brew.version }
+                    changed = true
+                }
+            }
             let core = CoreClassifier.isCore(name: app.name, kind: app.appKind,
                                              sourceFolder: app.sourceFolder, symlinkTarget: app.symlinkTarget)
             if core != app.isCore {
