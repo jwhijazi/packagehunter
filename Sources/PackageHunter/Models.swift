@@ -75,19 +75,35 @@ final class DiscoveredApp {
 
 /// The sidebar pages. Snapshot mode walks through every case.
 enum SidebarItem: String, CaseIterable, Identifiable {
-    case all
+    case all, npm, shell, swift
 
     var id: String { rawValue }
 
     var title: String {
         switch self {
         case .all: "All Apps"
+        case .npm: AppKind.npm.label
+        case .shell: AppKind.shell.label
+        case .swift: AppKind.swift.label
         }
     }
 
     var symbol: String {
         switch self {
         case .all: "tray"
+        case .npm: "shippingbox"
+        case .shell: "terminal"
+        case .swift: "swift"
+        }
+    }
+
+    /// The Kind this page lists, or nil for All Apps.
+    var kind: AppKind? {
+        switch self {
+        case .all: nil
+        case .npm: .npm
+        case .shell: .shell
+        case .swift: .swift
         }
     }
 }
@@ -104,6 +120,9 @@ final class AppModel {
     var scannedCount = 0
     /// One line per folder that exists but could not be read (S-002).
     var scanErrorLines: [String] = []
+    /// When set (from a detail pane's Source Folder), the list shows
+    /// only that folder's apps until cleared.
+    var sourceFolderFilter: String?
     private var hasScannedThisLaunch = false
     /// Settings reopens on the last tab. Test and snapshot runs leave it alone.
     var settingsTab: SettingsTab = SettingsTab(rawValue: UserDefaults.standard.string(forKey: "settings.tab") ?? "") ?? .general {
@@ -191,9 +210,18 @@ final class AppModel {
     /// text (substring, case-insensitive). One funnel for the list, so
     /// pages, search, and (later) sorting and favorites agree.
     func visibleApps(from apps: [DiscoveredApp], page: SidebarItem, searchText: String) -> [DiscoveredApp] {
+        var result = apps
+        if let kind = page.kind {
+            result = result.filter { $0.appKind == kind }
+        }
+        if let folder = sourceFolderFilter {
+            result = result.filter { $0.sourceFolder == folder }
+        }
         let query = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !query.isEmpty else { return apps }
-        return apps.filter { $0.name.localizedCaseInsensitiveContains(query) }
+        if !query.isEmpty {
+            result = result.filter { $0.name.localizedCaseInsensitiveContains(query) }
+        }
+        return result
     }
 
     func insertScanned(_ scanned: ScannedApp) {

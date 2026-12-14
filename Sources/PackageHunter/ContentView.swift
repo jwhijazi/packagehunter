@@ -49,9 +49,34 @@ struct AppList: View {
         searchText.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
+    /// "No Apps Found" on All Apps, "No npm Apps Found" on a Kind page.
+    private var emptyTitle: String {
+        page == .all ? "No Apps Found" : "No \(page.title) Apps Found"
+    }
+
+    /// A selection pruned by a page switch or a search falls back to
+    /// the first visible row, so the detail pane never shows an app
+    /// that is not in the current list.
+    private func pruneSelection() {
+        guard !visible.contains(where: { $0.id == model.selection }) else { return }
+        model.selection = visible.first?.id
+    }
+
     var body: some View {
         @Bindable var model = model
         return List(selection: $model.selection) {
+            if let folder = model.sourceFolderFilter {
+                HStack(spacing: Space.sm) {
+                    Image(systemName: "folder")
+                    Text(folder)
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                        .help(folder)
+                    Spacer(minLength: Space.sm)
+                    Button("Clear") { model.sourceFolderFilter = nil }
+                }
+                .accessibilityLabel("Showing only apps from \(folder)")
+            }
             if model.isScanning {
                 HStack(spacing: Space.sm) {
                     ProgressView().controlSize(.small)
@@ -66,22 +91,31 @@ struct AppList: View {
             }
         }
         .searchable(text: $searchText, prompt: "Search")
+        .onChange(of: page) { _, _ in pruneSelection() }
+        .onChange(of: searchText) { _, _ in pruneSelection() }
         .overlay {
             if !model.isScanning && visible.isEmpty {
-                if trimmedSearch.isEmpty {
-                    ContentUnavailableView {
-                        Label("No Apps Found", systemImage: page.symbol)
-                    } description: {
-                        Text("PackageHunter scans the folders where npm, shell, and Swift tools install.")
-                    } actions: {
-                        Button("Scan Now") { model.scanNow() }
-                            .buttonStyle(.borderedProminent)
-                    }
-                } else {
+                if !trimmedSearch.isEmpty {
                     ContentUnavailableView {
                         Label("No Apps Match “\(trimmedSearch)”", systemImage: "magnifyingglass")
                     } actions: {
                         Button("Clear Search") { searchText = "" }
+                            .buttonStyle(.borderedProminent)
+                    }
+                } else if model.sourceFolderFilter != nil {
+                    ContentUnavailableView {
+                        Label("No Apps in This Folder", systemImage: "folder")
+                    } actions: {
+                        Button("Clear") { model.sourceFolderFilter = nil }
+                            .buttonStyle(.borderedProminent)
+                    }
+                } else {
+                    ContentUnavailableView {
+                        Label(emptyTitle, systemImage: page.symbol)
+                    } description: {
+                        Text("PackageHunter scans the folders where npm, shell, and Swift tools install.")
+                    } actions: {
+                        Button("Scan Now") { model.scanNow() }
                             .buttonStyle(.borderedProminent)
                     }
                 }
@@ -151,10 +185,14 @@ struct AppDetail: View {
                             .help(app.path)
                     }
                     LabeledContent("Source Folder") {
-                        Text(app.sourceFolder)
-                            .lineLimit(1)
-                            .truncationMode(.middle)
-                            .help(app.sourceFolder)
+                        Button { model.sourceFolderFilter = app.sourceFolder } label: {
+                            Text(app.sourceFolder)
+                                .lineLimit(1)
+                                .truncationMode(.middle)
+                        }
+                        .buttonStyle(.plain)
+                        .help("Show only apps from this folder")
+                        .accessibilityLabel("Show only apps from this folder")
                     }
                     LabeledContent("Entry Type") { Text(app.entryKind.label) }
                     if app.entryKind == .symlink {

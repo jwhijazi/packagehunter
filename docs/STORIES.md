@@ -329,7 +329,7 @@ UX:
   tooltip "Show only apps from this folder"
 - Access: pages are sidebar rows (arrow keys); the chip's Clear is a
   real button with the folder in its VoiceOver label
-Status: todo
+Status: done
 
 ### S-011 Favorite an app
 As the user, I star an app to pin it on the Favorites page.

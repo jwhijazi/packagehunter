@@ -42,6 +42,14 @@ enum SelfTest {
             check("search matches substrings case-insensitively",
                   model.visibleApps(from: apps(), page: .all, searchText: "ALPH").map(\.name) == ["alpha"]
                     && model.visibleApps(from: apps(), page: .all, searchText: "  ").count == 2)
+            check("kind pages list only their kind",
+                  model.visibleApps(from: apps(), page: .npm, searchText: "").map(\.name) == ["beta"]
+                    && model.visibleApps(from: apps(), page: .shell, searchText: "").map(\.name) == ["alpha"]
+                    && model.visibleApps(from: apps(), page: .swift, searchText: "").isEmpty)
+            model.sourceFolderFilter = "/tmp/ph-self/bin"
+            check("source folder filter lists exactly that folder",
+                  model.visibleApps(from: apps(), page: .all, searchText: "").map(\.name) == ["beta"])
+            model.sourceFolderFilter = nil
             check("versions and sizes survive the store",
                   apps().first { $0.name == "beta" }?.version == "1.0.0"
                     && apps().first { $0.name == "beta" }?.sizeBytes == 20
