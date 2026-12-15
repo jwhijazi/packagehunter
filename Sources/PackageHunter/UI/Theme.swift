@@ -55,11 +55,11 @@ final class ThemeStore {
     /// accent people chose for their Mac.
     static let defaultID = "system"
 
-    /// The app's brand color, or nil. Like Apple's own apps, the brand shows
-    /// only while the Mac's accent is Multicolor (System Settings >
-    /// Appearance). Any other Mac accent wins. Example:
-    /// Theme(id: "brand", name: "Brand", shades: .init(light: 0x8EEBC4, base: 0x2BC48A, deep: 0x0F7A55), darkText: true)
-    static let brand: Theme? = nil
+    /// The app's brand color: the teal of the app icon. Like Apple's
+    /// own apps, the brand shows only while the Mac's accent is
+    /// Multicolor (System Settings > Appearance); any other Mac accent
+    /// the person chose wins. The accent picker in Settings always works.
+    static let brand: Theme? = Theme(id: "brand", name: "Brand", shades: .init(light: 0x8BE9F5, base: 0x06B6D4, deep: 0x0E7490))
 
     var themeID: String {
         didSet { UserDefaults.standard.set(themeID, forKey: "appearance.accent") }

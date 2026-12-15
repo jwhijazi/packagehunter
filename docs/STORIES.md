@@ -736,7 +736,9 @@ UX:
 - S-038 CLI: `packagehunter list/search/path` for scripts and agents.
 - S-039 Custom scan folders, added in Settings.
 - S-040 Open-source release: final name and bundle ID, notarized DMG,
-  README with screenshots.
+  README with screenshots. Preceded by a full `mac-design` audit pass
+  over every page in light and dark (the postponed design milestone);
+  the icon and brand accent from the earlier design pass stay.
 
 ## Dropped
 
