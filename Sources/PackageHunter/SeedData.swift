@@ -24,7 +24,8 @@ enum SeedData {
                 name: "typescript", kind: .npm,
                 path: "\(fnm)/bin/tsc", sourceFolder: "\(fnm)/bin",
                 entryType: .symlink, symlinkTarget: "\(fnm)/lib/node_modules/typescript/bin/tsc",
-                version: "5.9.3", sizeBytes: 39_000_000, runtimeRequirement: "node >=14.17"),
+                version: "5.9.3", sizeBytes: 39_000_000, runtimeRequirement: "node >=14.17",
+                summary: "TypeScript is a language for application scale JavaScript development"),
             ScannedApp(
                 name: "eslint", kind: .npm,
                 path: "\(fnm)/bin/eslint", sourceFolder: "\(fnm)/bin",
@@ -105,6 +106,7 @@ enum SeedData {
         if let eslint = inserted.first(where: { $0.name == "eslint" }) {
             eslint.latestVersion = "9.16.0"
             eslint.lastCheckedAt = .now
+            eslint.summary = "The pluggable linting utility for JavaScript and JSX"
         }
         try? context.save()
         // Seeded custom folders for the Settings snapshot. The store

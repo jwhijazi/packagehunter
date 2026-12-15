@@ -10,6 +10,19 @@ struct AppDetail: View {
         if let app = apps.first(where: { $0.uuid == model.selection }) {
             let dependents = model.usedBy(app, among: apps)
             Form {
+                if model.summaryLoadingUUID == app.uuid {
+                    Section {
+                        HStack(spacing: Space.sm) {
+                            ProgressView().controlSize(.small)
+                            Text("Loading summary…")
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+                } else if !app.summary.isEmpty {
+                    Section {
+                        Text(app.summary)
+                    }
+                }
                 Section {
                     LabeledContent("Kind") { Text(app.appKind.label) }
                     if app.isCore {
@@ -171,6 +184,7 @@ struct AppDetail: View {
                 }
             }
             .formStyle(.grouped)
+            .task(id: app.uuid) { model.requestBrewSummary(app) }
             .confirmationDialog("Remove \(app.name)?", isPresented: Binding(
                 get: { model.removeConfirmationUUID == app.uuid },
                 set: { if !$0 { model.removeConfirmationUUID = nil } }

@@ -919,6 +919,43 @@ UX:
 - Access: `help` and `help <command>` teach every command with
   params and a runnable example; `--json` everywhere for scripts
 
+## M13 — Improvements
+
+### S-041 A one-paragraph summary of what each app does
+As a non-technical user (or a developer new to a package), I open an
+app and immediately read what it is for, in the publisher's own words,
+without opening its folder or website.
+Screens: all-light.png (Summary section in the detail pane)
+Depends: S-006, S-031 (brew info fetch pattern)
+Acceptance:
+- [unit] npm apps take their summary from `package.json`
+  `description`, falling back to the package README's first
+  meaningful paragraph (HTML, badges, and headings skipped).
+- [unit] Swift packages take the README's first meaningful
+  paragraph; shell scripts take their leading header comments when
+  present; GUI apps and plain binaries show nothing.
+- [unit] `brew info` JSON parses to the formula's one-line desc.
+- [self] Selecting a Homebrew app fetches its desc through the fake
+  runner (`brew info --json=v2 <formula>`) and stores it; the stored
+  summary survives rescans; a failed fetch leaves the pane as it was.
+- [snap] The detail pane leads with the summary text when one
+  exists, and has no Summary section when none does.
+Status: done
+
+UX:
+- Flow: select an app -> summary paragraph at the top of the detail
+  pane (fetched on selection for Homebrew, with a brief
+  "Loading summary…" row); no source = no section, no placeholder
+- Surface: first section of the detail Form (S-006's surface);
+  plain wrapped text, the publisher's own sentence(s)
+- States: loading (brew only); empty (section omitted entirely);
+  very long sources are capped to the first paragraph by the
+  extractor, never raw file dumps
+- Words: no new chrome words; the summary is quoted publisher text,
+  shown as-is
+- Access: summary is one text block in the VoiceOver order, right
+  after the app name in the list row
+
 ## Later
 - S-040 Open-source release: final name and bundle ID, notarized DMG,
   README with screenshots. Preceded by a full `mac-design` audit pass

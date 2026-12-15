@@ -17,6 +17,7 @@ for milestone 1; later stories add terms before they are built.
 | Dependency | Something an app needs in order to run, nested as deep as it goes | Requirement (a runtime need is shown as its own line) |
 | Used By | The found apps whose dependency tree contains this app | Dependents, Blockers |
 | Core | A foundation app other tools rely on (brew, node, npm, git, shells, python…). It can be updated, but PackageHunter never removes it | Essential, System, Protected |
+| Summary | The publisher's own one-paragraph description of an app, from its manifest, README, or brew info; absent when no local source has one | Description (the field), About |
 
 ## Actions
 

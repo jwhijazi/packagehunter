@@ -278,6 +278,11 @@ enum SelfTest {
                     box: brewBox, output: CommandOutput(exitCode: 0, stdout: "wget\ngit\n", stderr: "")))
                 check("brew uses names the dependents",
                       uses == ["git", "wget"] && brewBox.commands.last?.arguments == ["uses", "--installed", "hello"])
+                await model.fetchBrewSummary(helloApp, runner: FakeRunner(
+                    box: brewBox, output: CommandOutput(exitCode: 0, stdout: #"{"formulae":[{"desc":"GNU hello binary"}]}"#, stderr: "")))
+                check("selecting a brew app fetches and stores its summary",
+                      helloApp.summary == "GNU hello binary"
+                        && brewBox.commands.last?.arguments == ["info", "--json=v2", "hello"])
                 let removedBrew = await model.performRemove(helloApp, runner: okBrew, managerPath: "/fixture/bin/brew",
                                                              onSuccess: { context.delete(helloApp); try? context.save() })
                 check("brew removal runs brew uninstall and drops the row",

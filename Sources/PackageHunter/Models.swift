@@ -33,6 +33,9 @@ final class DiscoveredApp {
     var isCore: Bool = false
     /// Homebrew formula identifier (`openssl@4`); empty for other kinds.
     var formula: String = ""
+    /// Publisher-written one-paragraph summary, when a local source
+    /// has one (manifest, README, brew info). Empty = none known.
+    var summary: String = ""
     /// True for a Swift package folder that is a git working tree.
     var isGitRepo: Bool = false
     var isStarred: Bool = false
@@ -56,6 +59,7 @@ final class DiscoveredApp {
         runtimeRequirement = scanned.runtimeRequirement
         isCore = scanned.isCore
         formula = scanned.formula
+        summary = scanned.summary
         isGitRepo = scanned.isGitRepo
         if let data = try? JSONEncoder().encode(scanned.dependencies),
            let text = String(data: data, encoding: .utf8) {
@@ -109,7 +113,8 @@ final class DiscoveredApp {
         ScannedApp(name: name, kind: appKind, path: path, sourceFolder: sourceFolder,
                    entryType: entryKind, symlinkTarget: symlinkTarget, version: version,
                    sizeBytes: sizeBytes, runtimeRequirement: runtimeRequirement,
-                   isCore: isCore, formula: formula, isGitRepo: isGitRepo, isStarred: isStarred)
+                   isCore: isCore, formula: formula, isGitRepo: isGitRepo, isStarred: isStarred,
+                   summary: summary)
     }
 
     var isBrokenSymlink: Bool {
@@ -347,6 +352,7 @@ final class AppModel {
         // rescan right after an update, where it now equals the
         // installed version and correctly reads Up to Date).
         let latestByPath = Dictionary(existing.map { ($0.path, $0.latestVersion) }, uniquingKeysWith: { first, _ in first })
+        let summaryByPath = Dictionary(existing.map { ($0.path, $0.summary) }, uniquingKeysWith: { first, _ in first })
         let checkedByPath = Dictionary(existing.map { ($0.path, $0.lastCheckedAt) }, uniquingKeysWith: { first, _ in first })
         let selectedUUID = selection
 
@@ -357,6 +363,9 @@ final class AppModel {
             if let starred = starredByPath[item.path] { app.isStarred = starred }
             if let uuid = uuidByPath[item.path] { app.uuid = uuid }
             if let latest = latestByPath[item.path], !latest.isEmpty { app.latestVersion = latest }
+            if app.summary.isEmpty, let keptSummary = summaryByPath[item.path], !keptSummary.isEmpty {
+                app.summary = keptSummary
+            }
             if let checked = checkedByPath[item.path] { app.lastCheckedAt = checked }
             context.insert(app)
             inserted.append(app)
@@ -515,6 +524,31 @@ final class AppModel {
             knownFolders: ScanFolder.knownFolders(home: URL(filePath: NSHomeDirectory()), customFolders: customFolders),
             discoveredPackageFolders: discovered
         )
+    }
+
+    // MARK: - Summary (S-041)
+
+    var summaryLoadingUUID: UUID?
+
+    /// Homebrew descriptions come from `brew info`, fetched lazily
+    /// when a brew app is selected (the scan never shells out per
+    /// formula) and stored on the row thereafter.
+    func fetchBrewSummary(_ app: DiscoveredApp, runner: any CommandRunning = ProcessCommandRunner()) async {
+        guard app.appKind == .brew, app.summary.isEmpty, summaryLoadingUUID == nil,
+              let brewPath = managerPath(for: app) else { return }
+        summaryLoadingUUID = app.uuid
+        let command = ManagerCommands.brewInfoCommand(brew: brewPath, formula: app.formula)
+        if let output = try? await runner.run(command), output.exitCode == 0,
+           let desc = ManagerCommands.parseBrewInfoDescription(Data(output.stdout.utf8)) {
+            app.summary = desc
+            try? container.mainContext.save()
+        }
+        summaryLoadingUUID = nil
+    }
+
+    func requestBrewSummary(_ app: DiscoveredApp) {
+        guard app.appKind == .brew, app.summary.isEmpty else { return }
+        Task { @MainActor in await self.fetchBrewSummary(app) }
     }
 
     func insertScanned(_ scanned: ScannedApp) {
