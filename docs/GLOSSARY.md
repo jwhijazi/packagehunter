@@ -18,6 +18,7 @@ for milestone 1; later stories add terms before they are built.
 | Used By | The found apps whose dependency tree contains this app | Dependents, Blockers |
 | Core | A foundation app other tools rely on (brew, node, npm, git, shells, python…). It can be updated, but PackageHunter never removes it | Essential, System, Protected |
 | Summary | The publisher's own one-paragraph description of an app, from its manifest, README, or brew info; absent when no local source has one | Description (the field), About |
+| Homepage | The project's own page on the web, when a local source publishes one; opens in the default browser | Website, URL |
 
 ## Actions
 

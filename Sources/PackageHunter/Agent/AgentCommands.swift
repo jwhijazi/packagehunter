@@ -146,6 +146,7 @@ extension DiscoveredApp {
         json["symlinkTarget"] = symlinkTarget
         json["runtimeRequirement"] = runtimeRequirement
         json["summary"] = summary
+        json["homepage"] = homepage
         json["formula"] = formula
         json["isGitRepo"] = isGitRepo
         json["dependencies"] = dependencyTree.map(\.name)

@@ -38,6 +38,8 @@ final class DiscoveredApp {
     var summary: String = ""
     /// True for a Swift package folder that is a git working tree.
     var isGitRepo: Bool = false
+    /// Project homepage URL when a local source publishes one.
+    var homepage: String = ""
     var isStarred: Bool = false
     var createdAt: Date = Date.now
     /// A stable id for links, sync, and the agent CLI.
@@ -60,6 +62,7 @@ final class DiscoveredApp {
         isCore = scanned.isCore
         formula = scanned.formula
         summary = scanned.summary
+        homepage = scanned.homepage
         isGitRepo = scanned.isGitRepo
         if let data = try? JSONEncoder().encode(scanned.dependencies),
            let text = String(data: data, encoding: .utf8) {
@@ -114,7 +117,7 @@ final class DiscoveredApp {
                    entryType: entryKind, symlinkTarget: symlinkTarget, version: version,
                    sizeBytes: sizeBytes, runtimeRequirement: runtimeRequirement,
                    isCore: isCore, formula: formula, isGitRepo: isGitRepo, isStarred: isStarred,
-                   summary: summary)
+                   summary: summary, homepage: homepage)
     }
 
     var isBrokenSymlink: Bool {
@@ -353,6 +356,7 @@ final class AppModel {
         // installed version and correctly reads Up to Date).
         let latestByPath = Dictionary(existing.map { ($0.path, $0.latestVersion) }, uniquingKeysWith: { first, _ in first })
         let summaryByPath = Dictionary(existing.map { ($0.path, $0.summary) }, uniquingKeysWith: { first, _ in first })
+        let homepageByPath = Dictionary(existing.map { ($0.path, $0.homepage) }, uniquingKeysWith: { first, _ in first })
         let checkedByPath = Dictionary(existing.map { ($0.path, $0.lastCheckedAt) }, uniquingKeysWith: { first, _ in first })
         let selectedUUID = selection
 
@@ -365,6 +369,9 @@ final class AppModel {
             if let latest = latestByPath[item.path], !latest.isEmpty { app.latestVersion = latest }
             if app.summary.isEmpty, let keptSummary = summaryByPath[item.path], !keptSummary.isEmpty {
                 app.summary = keptSummary
+            }
+            if app.homepage.isEmpty, let keptHomepage = homepageByPath[item.path], !keptHomepage.isEmpty {
+                app.homepage = keptHomepage
             }
             if let checked = checkedByPath[item.path] { app.lastCheckedAt = checked }
             context.insert(app)
@@ -534,13 +541,15 @@ final class AppModel {
     /// when a brew app is selected (the scan never shells out per
     /// formula) and stored on the row thereafter.
     func fetchBrewSummary(_ app: DiscoveredApp, runner: any CommandRunning = ProcessCommandRunner()) async {
-        guard app.appKind == .brew, app.summary.isEmpty, summaryLoadingUUID == nil,
+        guard app.appKind == .brew, summaryLoadingUUID == nil,
+              app.summary.isEmpty || app.homepage.isEmpty,
               let brewPath = managerPath(for: app) else { return }
         summaryLoadingUUID = app.uuid
         let command = ManagerCommands.brewInfoCommand(brew: brewPath, formula: app.formula)
-        if let output = try? await runner.run(command), output.exitCode == 0,
-           let desc = ManagerCommands.parseBrewInfoDescription(Data(output.stdout.utf8)) {
-            app.summary = desc
+        if let output = try? await runner.run(command), output.exitCode == 0 {
+            let parsed = ManagerCommands.parseBrewInfo(Data(output.stdout.utf8))
+            if let desc = parsed.desc, app.summary.isEmpty { app.summary = desc }
+            if let homepage = parsed.homepage, app.homepage.isEmpty { app.homepage = homepage }
             try? container.mainContext.save()
         }
         summaryLoadingUUID = nil
@@ -579,6 +588,39 @@ final class AppModel {
             }
             if !computed.isEmpty {
                 app.summary = computed
+                changed = true
+            }
+        }
+        if changed { try? context.save() }
+    }
+
+    /// Backfill homepages for rows stored before they were computed,
+    /// from the same local sources the scanner uses (S-042).
+    /// Homebrew homepages arrive with the lazy desc fetch instead.
+    func refreshHomepages() {
+        let context = container.mainContext
+        let apps = (try? context.fetch(FetchDescriptor<DiscoveredApp>())) ?? []
+        var changed = false
+        for app in apps where app.homepage.isEmpty {
+            let computed: String
+            switch app.appKind {
+            case .npm:
+                let target = app.symlinkTarget.isEmpty ? app.path : app.symlinkTarget
+                if let folder = ManagerCommands.packageFolder(forPath: target) {
+                    computed = FolderScanner.npmHomepage(packageFolder: URL(filePath: folder))
+                } else {
+                    computed = ""
+                }
+            case .swiftPackage:
+                let dir = URL(filePath: app.path)
+                computed = FolderScanner.gitRemoteHomepage(at: dir) ?? FolderScanner.readmeHomepage(in: dir) ?? ""
+            case .shell where app.entryKind == .script:
+                computed = FolderScanner.scriptHomepage(at: URL(filePath: app.path))
+            default:
+                computed = ""
+            }
+            if !computed.isEmpty {
+                app.homepage = computed
                 changed = true
             }
         }

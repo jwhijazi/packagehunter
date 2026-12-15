@@ -279,9 +279,9 @@ enum SelfTest {
                 check("brew uses names the dependents",
                       uses == ["git", "wget"] && brewBox.commands.last?.arguments == ["uses", "--installed", "hello"])
                 await model.fetchBrewSummary(helloApp, runner: FakeRunner(
-                    box: brewBox, output: CommandOutput(exitCode: 0, stdout: #"{"formulae":[{"desc":"GNU hello binary"}]}"#, stderr: "")))
+                    box: brewBox, output: CommandOutput(exitCode: 0, stdout: #"{"formulae":[{"desc":"GNU hello binary","homepage":"https://www.gnu.org/software/hello/"}]}"#, stderr: "")))
                 check("selecting a brew app fetches and stores its summary",
-                      helloApp.summary == "GNU hello binary"
+                      helloApp.summary == "GNU hello binary" && helloApp.homepage == "https://www.gnu.org/software/hello/"
                         && brewBox.commands.last?.arguments == ["info", "--json=v2", "hello"])
                 let removedBrew = await model.performRemove(helloApp, runner: okBrew, managerPath: "/fixture/bin/brew",
                                                              onSuccess: { context.delete(helloApp); try? context.save() })
@@ -360,7 +360,7 @@ enum SelfTest {
             let npmfixBin = npmfixRoot.appending(path: "bin/npmfix")
             try? FileManager.default.createDirectory(at: npmfixPkg, withIntermediateDirectories: true)
             try? FileManager.default.createDirectory(at: npmfixBin.deletingLastPathComponent(), withIntermediateDirectories: true)
-            try? Data(#"{"name":"npmfix","version":"1.0.0","description":"Fixture npm summary."}"#.utf8)
+            try? Data(#"{"name":"npmfix","version":"1.0.0","description":"Fixture npm summary.","repository":{"url":"git+https://github.com/x/npmfix.git"}}"#.utf8)
                 .write(to: npmfixPkg.appending(path: "package.json"))
             try? Data("x".utf8).write(to: npmfixPkg.appending(path: "cli.js"))
             model.insertScanned(ScannedApp(name: "npmfix", kind: .npm, path: npmfixBin.path,
@@ -370,6 +370,9 @@ enum SelfTest {
             model.refreshSummaries()
             check("refresh fills summaries on stored npm rows",
                   apps().first { $0.name == "npmfix" }?.summary == "Fixture npm summary.")
+            model.refreshHomepages()
+            check("refresh fills homepages on stored npm rows",
+                  apps().first { $0.name == "npmfix" }?.homepage == "https://github.com/x/npmfix")
             if let npmfix = apps().first(where: { $0.name == "npmfix" }) {
                 context.delete(npmfix)
                 try? context.save()

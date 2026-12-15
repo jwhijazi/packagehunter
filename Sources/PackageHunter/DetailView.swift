@@ -64,6 +64,23 @@ struct AppDetail: View {
                     LabeledContent("Latest Version") {
                         Text(app.latestVersion.isEmpty ? "Not checked" : app.latestVersion)
                     }
+                    if !app.homepage.isEmpty {
+                        LabeledContent("Homepage") {
+                            if let url = URL(string: app.homepage) {
+                                Link(destination: url) {
+                                    Text(app.homepage)
+                                        .lineLimit(1)
+                                        .truncationMode(.middle)
+                                }
+                                .help(app.homepage)
+                            } else {
+                                Text(app.homepage)
+                                    .lineLimit(1)
+                                    .truncationMode(.middle)
+                                    .help(app.homepage)
+                            }
+                        }
+                    }
                     if app.updateAvailable {
                         Label("Update Available", systemImage: "arrow.up.circle")
                             .font(.caption)

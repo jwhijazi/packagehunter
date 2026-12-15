@@ -23,6 +23,7 @@ struct ContentView: View {
             Snapshot.runIfRequested(model: model, openSettings: openSettings)
             model.refreshCoreMarking()
             model.refreshSummaries()
+            model.refreshHomepages()
             model.refreshHealth()
             model.scanOnLaunchIfNeeded()
         }

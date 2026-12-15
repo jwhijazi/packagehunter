@@ -956,6 +956,41 @@ UX:
 - Access: summary is one text block in the VoiceOver order, right
   after the app name in the list row
 
+### S-042 Homepage link when the package publishes one
+As a non-technical user meeting a package for the first time, I click
+its Homepage right in the detail pane and land on its project page in
+my browser — no searching for it myself.
+Screens: all-light.png (Homepage row in the detail pane)
+Depends: S-006, S-031, S-041
+Acceptance:
+- [unit] npm homepage prefers the manifest `homepage`, falling back
+  to `repository.url`, normalized (`git+` stripped, `.git` stripped,
+  SSH `git@host:user/repo` becomes https); non-http values yield none.
+- [unit] A Swift package's homepage comes from its `origin` remote
+  (normalized the same way), falling back to the first github.com
+  URL in its README.
+- [unit] `brew info` JSON parses to its `homepage` alongside `desc`
+  (S-041); a script's homepage is the first URL in its header
+  comments, when present.
+- [self] Selecting a Homebrew app fetches desc + homepage together;
+  stored rows from before this story backfill on launch without a
+  rescan, and a rescan never clears a known homepage.
+- [snap] The detail pane shows a "Homepage" link row (accent text,
+  middle-truncated, full URL in tooltip) when one is known and no
+  row at all when none is.
+Status: done
+
+UX:
+- Flow: select an app -> Homepage row under the summary -> click ->
+  default browser opens the project page; PackageHunter stays put
+- Surface: labeled link in the detail fields section (S-006);
+  standard `Link`, no custom button chrome
+- States: no known homepage = no row (same rule as Summary);
+  Homebrew row appears after the lazy fetch, like its summary
+- Words: label "Homepage"; the link text is the URL itself
+- Access: the link is a real button-like control with the full URL
+  as its VoiceOver label detail; keyboard reachable in tab order
+
 ## Later
 - S-040 Open-source release: final name and bundle ID, notarized DMG,
   README with screenshots. Preceded by a full `mac-design` audit pass
