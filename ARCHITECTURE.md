@@ -19,8 +19,11 @@ update checks lives here behind the `RegistryFetching` seam (production
 
 - `Models.swift` — `DiscoveredApp` (@Model) and `AppModel`, the single
   `@MainActor @Observable` store: scan orchestration, page/search/sort
-  funnel (`visibleApps`), favorites, update checks. Selection is the
-  app's stable `uuid`, never a `PersistentIdentifier`.
+  funnel (`visibleApps`), favorites. Selection is the app's stable
+  `uuid`, never a `PersistentIdentifier`.
+- `AppOperations.swift` — `extension AppModel` with the maintainer
+  operations: update checks, Used By, update, and removal. Stored
+  state for them is declared in `Models.swift`.
 - Views: `ContentView.swift` (sidebar + list + rows), `DetailView.swift`
   (detail pane, dependency tree, update/remove confirmations),
   `SettingsView` with `UI/Theme` accents and `UI/Grid` spacing tokens.

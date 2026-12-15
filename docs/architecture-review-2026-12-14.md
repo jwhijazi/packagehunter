@@ -129,3 +129,43 @@ Plan: design inside S-030/S-031.
 Split `ContentView` now (Strong, mechanical). Defer the AppModel
 split until M5 forces it; design the brew manager planning inside
 S-030 rather than abstracting ahead of a second manager.
+
+---
+
+# M5 check-in addendum — 2026-12-14
+
+Survey: 3,017 lines. `Models.swift` reached 672 lines, crossing the
+650-line trigger deferred to above; `ContentView.swift` is now 237
+after its split. The npm-only command planning generalised cleanly
+to brew (per-kind builders + resolvers in `ManagerCommands`), which
+validates deferring the abstraction until the second manager existed.
+
+## Split AppModel operations into AppOperations.swift  [Strong]
+
+Files: `Sources/PackageHunter/Models.swift` (672 lines),
+new `Sources/PackageHunter/AppOperations.swift`
+Signal: the deferred trigger above fired during M5.
+Problem: scan, check, update, Used By, and remove orchestration all
+lived on the one `@MainActor` type; every M3–M5 feature widened it.
+Proposal: move the maintenance operations (update checks, Used By,
+update, removal — about 280 lines) into an `extension AppModel` in
+its own file. Stored state stays in the main declaration; the four
+task handles drop `private` so the extension file can reach them.
+Benefits: locality — maintainer features touch one file; the model
+file returns to store + scanning + filtering (~390 lines).
+Proof of same behavior: 23 unit tests, 40 self-test checks, full
+snapshot set before/after (identical output).
+Plan: one mechanical commit.
+
+## Next candidates (not now)
+
+- `Scanner.swift` (449 lines) stays whole: cohesive, deletion test
+  passes.
+- A third manager (Swift packages, S-034) is the trigger to
+  generalize `ManagerCommands` naming; two managers still read fine
+  as explicit npm/brew builders.
+
+## Top recommendation (M5)
+
+Do the AppOperations split now (Strong, mechanical), then proceed
+to S-033 Update All on the tidier model.
