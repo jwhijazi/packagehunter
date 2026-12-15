@@ -83,15 +83,21 @@ public enum ManagerCommands {
 
     /// The `desc` of the first formula in a `brew info --json=v2`
     /// document, or nil when absent/empty.
-    public static func parseBrewInfoDescription(_ data: Data) -> String? {
+    /// The first formula's `desc` and `homepage` from a
+    /// `brew info --json=v2` document (S-041 summary, S-042 link).
+    public static func parseBrewInfo(_ data: Data) -> (desc: String?, homepage: String?) {
         struct Document: Decodable {
-            struct Formula: Decodable { var desc: String? }
+            struct Formula: Decodable { var desc: String?; var homepage: String? }
             var formulae: [Formula]
         }
         guard let document = try? JSONDecoder().decode(Document.self, from: data),
-              let desc = document.formulae.first?.desc?.trimmingCharacters(in: .whitespaces),
-              !desc.isEmpty else { return nil }
-        return desc
+              let first = document.formulae.first else { return (nil, nil) }
+        let desc = first.desc?.trimmingCharacters(in: .whitespacesAndNewlines)
+        return (desc?.isEmpty == false ? desc : nil, first.homepage)
+    }
+
+    public static func parseBrewInfoDescription(_ data: Data) -> String? {
+        parseBrewInfo(data).desc
     }
 
     /// Which installed formulae depend on this one — the Used By

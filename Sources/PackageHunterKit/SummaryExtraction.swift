@@ -42,6 +42,23 @@ public enum SummaryExtractor {
         return capped(lines.joined(separator: " "))
     }
 
+    /// The first http(s) URL in a text, trailing prose punctuation
+    /// trimmed — for script header comments (S-042).
+    public static func firstURL(in text: String) -> String? {
+        guard let regex = try? NSRegularExpression(pattern: #"https?://[^\s"'<>]+"#) else { return nil }
+        let range = NSRange(text.startIndex..., in: text)
+        guard let match = regex.firstMatch(in: text, range: range),
+              let found = Range(match.range, in: text) else { return nil }
+        var url = String(text[found])
+        while let last = url.last, ".,;:)]".contains(last) { url.removeLast() }
+        return url.isEmpty ? nil : url
+    }
+
+    /// The first URL in a script's leading header comments, if any.
+    public static func homepageInScriptHeader(in text: String) -> String? {
+        firstURL(in: scriptHeaderSummary(in: text))
+    }
+
     private static func isSkippable(_ line: String) -> Bool {
         if line.hasPrefix("#") { return true }                      // Markdown headings
         if line.range(of: "<h[1-6][ >]", options: .regularExpression) != nil { return true }

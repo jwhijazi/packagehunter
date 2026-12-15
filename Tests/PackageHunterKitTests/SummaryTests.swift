@@ -72,10 +72,60 @@ func swiftAndScriptSummaries() {
     #expect(byName["tool"]?.summary == "Does the thing Very well.")
 }
 
+@Test("Homepage normalization: git+ and .git stripped, SSH becomes https, non-http rejected")
+func homepageNormalization() {
+    #expect(FolderScanner.normalizedHomepage("git+https://github.com/uuidjs/uuid.git") == "https://github.com/uuidjs/uuid")
+    #expect(FolderScanner.normalizedHomepage("git@github.com:jwhijazi/vNotes.git") == "https://github.com/jwhijazi/vNotes")
+    #expect(FolderScanner.normalizedHomepage("https://example.com/page#readme") == "https://example.com/page#readme")
+    #expect(FolderScanner.normalizedHomepage("ftp://example.com/x") == nil)
+    #expect(FolderScanner.normalizedHomepage("  ") == nil)
+}
+
+@Test("npm homepage prefers homepage, falls back to repository")
+func npmHomepageFallback() {
+    let fx = Fixture()
+    defer { fx.cleanup() }
+    fx.write("prefix/lib/node_modules/withhp/package.json",
+             #"{"name":"withhp","version":"1.0.0","homepage":"https://withhp.dev","repository":{"url":"git+https://github.com/x/withhp.git"}}"#)
+    fx.write("prefix/lib/node_modules/withhp/bin/withhp", "x", executable: true)
+    fx.write("prefix/lib/node_modules/repofallback/package.json",
+             #"{"name":"repofallback","version":"1.0.0","repository":{"url":"git@github.com:x/repofallback.git"}}"#)
+    fx.write("prefix/lib/node_modules/repofallback/bin/repofallback", "x", executable: true)
+    fx.link("prefix/bin/withhp", to: fx.url("prefix/lib/node_modules/withhp/bin/withhp").path)
+    fx.link("prefix/bin/repofallback", to: fx.url("prefix/lib/node_modules/repofallback/bin/repofallback").path)
+
+    let result = FolderScanner(folders: [ScanFolder(url: fx.url("prefix/bin"))]).scan()
+    let byName = Dictionary(uniqueKeysWithValues: result.apps.map { ($0.name, $0) })
+    #expect(byName["withhp"]?.homepage == "https://withhp.dev")
+    #expect(byName["repofallback"]?.homepage == "https://github.com/x/repofallback")
+}
+
+@Test("Swift package homepage comes from its origin remote")
+func swiftRemoteHomepage() throws {
+    let fx = Fixture()
+    defer { fx.cleanup() }
+    let dir = fx.mkdir("Developer/thingpkg")
+    fx.write("Developer/thingpkg/Package.swift", "// swift-tools-version: 6.0\n")
+    let git = "/usr/bin/git"
+    func runGit(_ args: [String]) throws {
+        let p = Process()
+        p.executableURL = URL(filePath: git)
+        p.arguments = ["-C", dir.path] + args
+        p.standardOutput = Pipe(); p.standardError = Pipe()
+        try p.run(); p.waitUntilExit()
+    }
+    try runGit(["init", "-q"])
+    try runGit(["remote", "add", "origin", "git@github.com:jwhijazi/vNotes.git"])
+
+    let result = FolderScanner(folders: [ScanFolder(url: fx.url("Developer"), isPackageRoot: true)]).scan()
+    #expect(result.apps.first?.homepage == "https://github.com/jwhijazi/vNotes")
+}
+
 @Test("Brew info JSON parses to the formula description")
 func brewInfoParsing() {
     let json = #"{"formulae":[{"name":"openssl@4","desc":"Cryptography and SSL/TLS Toolkit","homepage":"https://example.com"}]}"#
     #expect(ManagerCommands.parseBrewInfoDescription(Data(json.utf8)) == "Cryptography and SSL/TLS Toolkit")
+    #expect(ManagerCommands.parseBrewInfo(Data(json.utf8)).homepage == "https://example.com")
     #expect(ManagerCommands.parseBrewInfoDescription(Data(#"{"formulae":[{"name":"x"}]}"#.utf8)) == nil)
     #expect(ManagerCommands.brewInfoCommand(brew: "/opt/homebrew/bin/brew", formula: "hello").arguments
         == ["info", "--json=v2", "hello"])

@@ -76,12 +76,14 @@ public struct ScannedApp: Codable, Sendable, Equatable {
     /// A one-paragraph, publisher-written summary when one can be
     /// found locally (manifest, README, script header). Empty = none.
     public var summary: String
+    /// Project homepage URL when a local source publishes one.
+    public var homepage: String
 
     public init(name: String, kind: AppKind, path: String, sourceFolder: String,
                 entryType: EntryType, symlinkTarget: String = "", version: String = "—",
                 sizeBytes: Int64 = 0, dependencies: [DependencyNode] = [],
                 runtimeRequirement: String = "", isCore: Bool = false, formula: String = "",
-                isGitRepo: Bool = false, isStarred: Bool = false, summary: String = "") {
+                isGitRepo: Bool = false, isStarred: Bool = false, summary: String = "", homepage: String = "") {
         self.name = name
         self.kind = kind
         self.path = path
@@ -97,6 +99,7 @@ public struct ScannedApp: Codable, Sendable, Equatable {
         self.isGitRepo = isGitRepo
         self.isStarred = isStarred
         self.summary = summary
+        self.homepage = homepage
     }
 }
 
@@ -304,35 +307,69 @@ public struct FolderScanner: Sendable {
             isCore: CoreClassifier.isCore(name: name, kind: .swiftPackage,
                                           sourceFolder: dir.deletingLastPathComponent().path, symlinkTarget: ""),
             isGitRepo: isGit,
-            summary: Self.readmeSummary(in: dir)
+            summary: Self.readmeSummary(in: dir),
+            homepage: Self.gitRemoteHomepage(at: dir) ?? Self.readmeHomepage(in: dir) ?? ""
         )
     }
 
     /// Exact tag at HEAD when present, else the short commit hash.
     /// ("—", false) outside a git working tree.
+    /// Run git in a directory, returning trimmed stdout on success.
+    static func runGitCommand(_ args: [String], cwd dir: URL) -> String? {
+        guard let git = ManagerCommands.resolveGit() else { return nil }
+        let process = Process()
+        process.executableURL = URL(filePath: git)
+        process.arguments = ["-C", dir.path] + args
+        let pipe = Pipe()
+        process.standardOutput = pipe
+        process.standardError = Pipe()
+        do { try process.run() } catch { return nil }
+        process.waitUntilExit()
+        guard process.terminationStatus == 0 else { return nil }
+        let data = pipe.fileHandleForReading.readDataToEndOfFile()
+        return String(decoding: data, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
     private func gitVersion(at dir: URL) -> (version: String, isGit: Bool) {
-        guard let git = ManagerCommands.resolveGit() else { return ("—", false) }
-        func runGit(_ args: [String]) -> String? {
-            let process = Process()
-            process.executableURL = URL(filePath: git)
-            process.arguments = ["-C", dir.path] + args
-            let pipe = Pipe()
-            process.standardOutput = pipe
-            process.standardError = Pipe()
-            do { try process.run() } catch { return nil }
-            process.waitUntilExit()
-            guard process.terminationStatus == 0 else { return nil }
-            let data = pipe.fileHandleForReading.readDataToEndOfFile()
-            return String(decoding: data, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
-        }
-        guard runGit(["rev-parse", "--is-inside-work-tree"]) == "true" else { return ("—", false) }
-        if let tag = runGit(["describe", "--tags", "--exact-match", "HEAD"]), !tag.isEmpty {
+        guard Self.runGitCommand(["rev-parse", "--is-inside-work-tree"], cwd: dir) == "true" else { return ("—", false) }
+        if let tag = Self.runGitCommand(["describe", "--tags", "--exact-match", "HEAD"], cwd: dir), !tag.isEmpty {
             return (tag, true)
         }
-        if let hash = runGit(["rev-parse", "--short", "HEAD"]), !hash.isEmpty {
+        if let hash = Self.runGitCommand(["rev-parse", "--short", "HEAD"], cwd: dir), !hash.isEmpty {
             return (hash, true)
         }
         return ("—", true)
+    }
+
+    /// A checkout's origin remote, normalized to a browsable URL.
+    public static func gitRemoteHomepage(at dir: URL) -> String? {
+        guard let remote = runGitCommand(["remote", "get-url", "origin"], cwd: dir) else { return nil }
+        return normalizedHomepage(remote)
+    }
+
+    /// The first github.com URL in a README, normalized.
+    public static func readmeHomepage(in dir: URL) -> String? {
+        for name in ["README.md", "readme.md", "README.markdown", "README"] {
+            guard let text = try? String(contentsOf: dir.appending(path: name), encoding: .utf8) else { continue }
+            for line in text.components(separatedBy: "\n") {
+                if let url = SummaryExtractor.firstURL(in: line), url.contains("github.com"),
+                   let normalized = normalizedHomepage(url) {
+                    return normalized
+                }
+            }
+        }
+        return nil
+    }
+
+    public static func scriptHomepage(at url: URL) -> String {
+        SummaryExtractor.homepageInScriptHeader(in: scriptHeaderText(at: url)) ?? ""
+    }
+
+    private static func scriptHeaderText(at url: URL) -> String {
+        guard let handle = try? FileHandle(forReadingFrom: url) else { return "" }
+        defer { try? handle.close() }
+        guard let data = try? handle.read(upToCount: 4096), !data.isEmpty else { return "" }
+        return String(decoding: data, as: UTF8.self)
     }
 
     // MARK: - One entry
@@ -382,6 +419,7 @@ public struct FolderScanner: Sendable {
         var name = ItemTitle.clean(entry.lastPathComponent)
         var version = "—"
         var summary = ""
+        var homepage = ""
         var sizeBytes: Int64 = 0
         var dependencies: [DependencyNode] = []
         var runtimeRequirement = ""
@@ -401,6 +439,7 @@ public struct FolderScanner: Sendable {
             }
         case .npm:
             if let npmPackage {
+                homepage = Self.npmHomepage(packageFolder: npmPackage.folder)
                 name = ItemTitle.clean(npmPackage.name)
                 if fileManager.fileExists(atPath: npmPackage.folder.path) {
                     sizeBytes = folderSize(npmPackage.folder)
@@ -445,7 +484,8 @@ public struct FolderScanner: Sendable {
             formula: formula,
             isStarred: false,
             summary: summaryAfterScan(kind: kind, entryType: entryType, entry: entry,
-                                      packageFolder: npmPackage?.folder, summary: summary)
+                                      packageFolder: npmPackage?.folder, summary: summary),
+            homepage: homepage.isEmpty && entryType == .script ? Self.scriptHomepage(at: entry) : homepage
         )
     }
 
@@ -550,10 +590,7 @@ public struct FolderScanner: Sendable {
     }
 
     public static func scriptSummary(at url: URL) -> String {
-        guard let handle = try? FileHandle(forReadingFrom: url) else { return "" }
-        defer { try? handle.close() }
-        guard let data = try? handle.read(upToCount: 4096), !data.isEmpty else { return "" }
-        return SummaryExtractor.scriptHeaderSummary(in: String(decoding: data, as: UTF8.self))
+        SummaryExtractor.scriptHeaderSummary(in: scriptHeaderText(at: url))
     }
 
     private func summaryAfterScan(kind: AppKind, entryType: EntryType, entry: URL,
@@ -566,6 +603,45 @@ public struct FolderScanner: Sendable {
             return Self.scriptSummary(at: entry)
         default:
             break
+        }
+        return ""
+    }
+
+    /// Normalize a repository/homepage string to a browsable URL:
+    /// strip `git+` and a `.git` suffix, turn SSH
+    /// `git@github.com:user/repo` into https, require http(s).
+    public static func normalizedHomepage(_ raw: String) -> String? {
+        var text = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        if text.hasPrefix("git+") { text.removeFirst(4) }
+        if text.hasPrefix("git@") {
+            let rest = String(text.dropFirst(4)) // github.com:user/repo(.git)
+            guard let colon = rest.firstIndex(of: ":") else { return nil }
+            text = "https://" + rest[..<colon] + "/" + rest[rest.index(after: colon)...]
+        }
+        if text.hasSuffix(".git") { text.removeLast(4) }
+        guard text.hasPrefix("https://") || text.hasPrefix("http://") else { return nil }
+        return text
+    }
+
+    /// A package's homepage: manifest `homepage`, else its
+    /// `repository` URL, normalized. Empty when neither exists.
+    public static func npmHomepage(packageFolder: URL) -> String {
+        let url = packageFolder.appending(path: "package.json")
+        guard let data = try? Data(contentsOf: url),
+              let object = try? JSONSerialization.jsonObject(with: data),
+              let dictionary = object as? [String: Any] else { return "" }
+        if let homepage = dictionary["homepage"] as? String,
+           let normalized = normalizedHomepage(homepage) {
+            return normalized
+        }
+        if let repository = dictionary["repository"] as? [String: Any],
+           let urlString = repository["url"] as? String,
+           let normalized = normalizedHomepage(urlString) {
+            return normalized
+        }
+        if let repository = dictionary["repository"] as? String,
+           let normalized = normalizedHomepage(repository) {
+            return normalized
         }
         return ""
     }
