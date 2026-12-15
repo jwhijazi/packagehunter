@@ -991,6 +991,11 @@ UX:
 - Access: the link is a real button-like control with the full URL
   as its VoiceOver label detail; keyboard reachable in tab order
 
+Detail pane polish (2026-12-15, user-directed follow-up to S-006):
+title + summary header block with favorite star, icon+text actions
+in a flowing row, Copy Path "Copied" feedback, and Remove moved to
+its own red Danger Zone section. Motion tokens in `UI/Motion.swift`.
+
 ## Later
 - S-040 Open-source release: final name and bundle ID, notarized DMG,
   README with screenshots. Preceded by a full `mac-design` audit pass

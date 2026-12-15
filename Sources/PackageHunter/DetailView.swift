@@ -4,23 +4,44 @@ import SwiftUI
 
 struct AppDetail: View {
     @Environment(AppModel.self) private var model
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Query(sort: \DiscoveredApp.name) private var apps: [DiscoveredApp]
+    /// The app whose path was just copied, for the button's
+    /// "Copied" feedback (reverts after a moment).
+    @State private var copiedUUID: UUID?
+
+    private var quickAnimation: Animation? { reduceMotion ? nil : Motion.quick }
 
     var body: some View {
         if let app = apps.first(where: { $0.uuid == model.selection }) {
             let dependents = model.usedBy(app, among: apps)
             Form {
-                if model.summaryLoadingUUID == app.uuid {
-                    Section {
-                        HStack(spacing: Space.sm) {
-                            ProgressView().controlSize(.small)
-                            Text("Loading summary…")
-                                .foregroundStyle(.secondary)
+                // Header: the name big, its summary right under it,
+                // and the favorite star where your hand expects it.
+                Section {
+                    VStack(alignment: .leading, spacing: Space.sm) {
+                        HStack(alignment: .top, spacing: Space.sm) {
+                            Text(app.name)
+                                .font(.title3.weight(.bold))
+                                .lineLimit(2)
+                            Spacer(minLength: Space.sm)
+                            Button { model.toggleFavorite(app) } label: {
+                                Image(systemName: app.isStarred ? "star.fill" : "star")
+                            }
+                            .buttonStyle(.borderless)
+                            .foregroundStyle(Palette.accentText)
+                            .help(app.isStarred ? "Remove from Favorites" : "Add to Favorites")
+                            .accessibilityLabel(app.isStarred ? "Remove from Favorites" : "Add to Favorites")
                         }
-                    }
-                } else if !app.summary.isEmpty {
-                    Section {
-                        Text(app.summary)
+                        if model.summaryLoadingUUID == app.uuid {
+                            HStack(spacing: Space.sm) {
+                                ProgressView().controlSize(.small)
+                                Text("Loading summary…")
+                                    .foregroundStyle(.secondary)
+                            }
+                        } else if !app.summary.isEmpty {
+                            Text(app.summary)
+                        }
                     }
                 }
                 Section {
@@ -98,36 +119,69 @@ struct AppDetail: View {
                     }
                 }
                 Section("Actions") {
-                    if app.appKind == .npm || app.appKind == .brew || app.appKind == .swiftPackage {
-                        if model.updatingUUID == app.uuid {
-                            HStack(spacing: Space.sm) {
-                                ProgressView().controlSize(.small)
-                                Text("Updating \(app.name)…")
-                                Spacer(minLength: Space.sm)
-                                Button("Cancel") { model.cancelUpdate() }
-                            }
-                        } else if app.appKind == .brew {
-                            Button("Update") {
-                                model.requestUpdateConfirmation(app)
-                            }
-                            .help("Update \(app.formula) with Homebrew")
-                        } else if app.appKind == .swiftPackage {
-                            if app.isGitRepo {
-                                Button("Update") {
-                                    model.requestUpdateConfirmation(app)
+                    FlowLayout(spacing: Space.sm, lineSpacing: Space.sm) {
+                        if app.appKind == .npm || app.appKind == .brew || app.appKind == .swiftPackage {
+                            if model.updatingUUID == app.uuid {
+                                HStack(spacing: Space.sm) {
+                                    ProgressView().controlSize(.small)
+                                    Text("Updating \(app.name)…")
+                                    Button("Cancel") { model.cancelUpdate() }
                                 }
-                                .help("Update \(app.name) with git pull")
+                            } else if app.appKind == .brew {
+                                Button {
+                                    model.requestUpdateConfirmation(app)
+                                } label: {
+                                    Label("Update", systemImage: "arrow.clockwise")
+                                }
+                                .buttonStyle(.bordered)
+                                .help("Update \(app.formula) with Homebrew")
+                            } else if app.appKind == .swiftPackage {
+                                if app.isGitRepo {
+                                    Button {
+                                        model.requestUpdateConfirmation(app)
+                                    } label: {
+                                        Label("Update", systemImage: "arrow.clockwise")
+                                    }
+                                    .buttonStyle(.bordered)
+                                    .help("Update \(app.name) with git pull")
+                                }
+                            } else if app.updateAvailable {
+                                Button {
+                                    model.requestUpdateConfirmation(app)
+                                } label: {
+                                    Label("Update to \(app.latestVersion)", systemImage: "arrow.clockwise")
+                                }
+                                .buttonStyle(.borderedProminent)
+                                .help("Update \(app.name) to the latest version")
+                            } else if !app.latestVersion.isEmpty {
+                                Button("Up to Date") {}
+                                    .buttonStyle(.bordered)
+                                    .disabled(true)
+                                    .help("This is the latest version")
                             }
-                        } else if app.updateAvailable {
-                            Button("Update to \(app.latestVersion)") {
-                                model.requestUpdateConfirmation(app)
-                            }
-                            .help("Update \(app.name) to the latest version")
-                        } else if !app.latestVersion.isEmpty {
-                            Button("Up to Date") {}
-                                .disabled(true)
-                                .help("This is the latest version")
                         }
+                        Button("Check for Updates") { model.checkForUpdates(only: app) }
+                            .buttonStyle(.bordered)
+                            .disabled(app.appKind != .npm)
+                            .help(app.appKind == .npm ? "Check this app for updates" : "Only npm apps can be checked here")
+                        Button { model.revealInFinder(app) } label: {
+                            Label("Reveal in Finder", systemImage: "folder")
+                        }
+                        .buttonStyle(.bordered)
+                        .help("Show the app's file in Finder")
+                        Button { copyPathWithFeedback(app) } label: {
+                            Label(copiedUUID == app.uuid ? "Copied" : "Copy Path",
+                                  systemImage: copiedUUID == app.uuid ? "checkmark" : "doc.on.doc")
+                                .contentTransition(.opacity)
+                        }
+                        .buttonStyle(.bordered)
+                        .animation(quickAnimation, value: copiedUUID)
+                        .help("Copy the app's path (⌥⌘C)")
+                        .keyboardShortcut("c", modifiers: [.option, .command])
+                        Button(app.isStarred ? "Remove from Favorites" : "Add to Favorites") {
+                            model.toggleFavorite(app)
+                        }
+                        .buttonStyle(.bordered)
                     }
                     if let failure = model.updateFailure, failure.uuid == app.uuid {
                         Label(failure.message, systemImage: "exclamationmark.triangle")
@@ -135,18 +189,9 @@ struct AppDetail: View {
                             .foregroundStyle(.secondary)
                             .textSelection(.enabled)
                     }
-                    Button(app.isStarred ? "Remove from Favorites" : "Add to Favorites") {
-                        model.toggleFavorite(app)
-                    }
-                    Button("Reveal in Finder") { model.revealInFinder(app) }
-                        .help("Show the app's file in Finder")
-                    Button("Copy Path") { model.copyPath(app) }
-                        .help("Copy the app's path (⌥⌘C)")
-                        .keyboardShortcut("c", modifiers: [.option, .command])
-                    Button("Check for Updates") { model.checkForUpdates(only: app) }
-                        .disabled(app.appKind != .npm)
-                        .help(app.appKind == .npm ? "Check this app for updates" : "Only npm apps can be checked here")
-                    if model.canRemove(app), app.appKind == .npm || app.appKind == .brew || app.appKind == .swiftPackage {
+                }
+                if model.canRemove(app), app.appKind == .npm || app.appKind == .brew || app.appKind == .swiftPackage {
+                    Section {
                         if model.preparingRemoveUUID == app.uuid {
                             HStack(spacing: Space.sm) {
                                 ProgressView().controlSize(.small)
@@ -162,15 +207,20 @@ struct AppDetail: View {
                                 Button("Cancel") { model.cancelRemove() }
                             }
                         } else {
-                            Button("Remove…", role: .destructive) { model.requestRemoveConfirmation(app) }
-                                .help("Remove \(app.name) completely")
+                            Button(role: .destructive) { model.requestRemoveConfirmation(app) } label: {
+                                Label("Remove…", systemImage: "trash")
+                            }
+                            .help("Remove \(app.name) completely")
                         }
-                    }
-                    if let failure = model.removeFailure, failure.uuid == app.uuid {
-                        Label(failure.message, systemImage: "exclamationmark.triangle")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                            .textSelection(.enabled)
+                        if let failure = model.removeFailure, failure.uuid == app.uuid {
+                            Label(failure.message, systemImage: "exclamationmark.triangle")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                                .textSelection(.enabled)
+                        }
+                    } header: {
+                        Text("Danger Zone")
+                            .foregroundStyle(.red)
                     }
                 }
                 Section("Dependencies") {
@@ -281,7 +331,20 @@ struct AppDetail: View {
             }
         }
     }
+    /// Copy the path and show "Copied" on the button for a moment,
+    /// then settle back to "Copy Path".
+    private func copyPathWithFeedback(_ app: DiscoveredApp) {
+        model.copyPath(app)
+        withAnimation(quickAnimation) { copiedUUID = app.uuid }
+        Task { @MainActor in
+            try? await Task.sleep(for: .seconds(1.5))
+            if copiedUUID == app.uuid {
+                withAnimation(quickAnimation) { copiedUUID = nil }
+            }
+        }
+    }
 }
+
 
 struct DependencyRow: View {
     let node: DependencyNode
@@ -342,5 +405,51 @@ struct DependencyRow: View {
             }
         }
         .accessibilityLabel("level \(depth + 1), \(node.name), version \(node.version)")
+    }
+}
+
+/// Left-to-right wrapping layout for the detail pane's action
+/// buttons: icon+text pills that flow onto a second row instead of
+/// squeezing or truncating when the column narrows.
+private struct FlowLayout: Layout {
+    var spacing: CGFloat
+    var lineSpacing: CGFloat
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Layout.Subviews, cache: inout ()) -> CGSize {
+        let maxWidth = proposal.width ?? .infinity
+        var x: CGFloat = 0
+        var y: CGFloat = 0
+        var rowHeight: CGFloat = 0
+        for subview in subviews {
+            let size = subview.sizeThatFits(.unspecified)
+            if x > 0, x + size.width > maxWidth {
+                x = 0
+                y += rowHeight + lineSpacing
+                rowHeight = 0
+            }
+            x += size.width + spacing
+            rowHeight = max(rowHeight, size.height)
+        }
+        return CGSize(
+            width: maxWidth.isFinite ? maxWidth : x,
+            height: subviews.isEmpty ? 0 : y + rowHeight
+        )
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Layout.Subviews, cache: inout ()) {
+        var x = bounds.minX
+        var y = bounds.minY
+        var rowHeight: CGFloat = 0
+        for subview in subviews {
+            let size = subview.sizeThatFits(.unspecified)
+            if x > bounds.minX, x + size.width > bounds.maxX {
+                x = bounds.minX
+                y += rowHeight + lineSpacing
+                rowHeight = 0
+            }
+            subview.place(at: CGPoint(x: x, y: y), proposal: .unspecified)
+            x += size.width + spacing
+            rowHeight = max(rowHeight, size.height)
+        }
     }
 }

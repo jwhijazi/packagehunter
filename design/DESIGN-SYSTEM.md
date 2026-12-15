@@ -24,6 +24,13 @@ Motion…) are added when a feature first needs them, with a section here.
   previews. Larger radii arrive with the surfaces that need them;
   inner corners stay concentric (inner = outer − inset).
 
+## Motion.swift — animation
+
+- `Motion.quick`: short feedback animations (label swaps like Copy →
+  Copied). Every animation goes through here; callers pass
+  `reduceMotion ? nil : Motion.quick` so Reduce Motion disables them
+  everywhere at once.
+
 ## Grid.swift — spacing and layout probes
 
 - `Space`: the 4 pt spacing scale (`xs` 4 … `section` 32, `margin` 20).
