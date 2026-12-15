@@ -347,6 +347,11 @@ enum SelfTest {
             pasteboard.clearContents()
             if let savedPasteboard { pasteboard.setString(savedPasteboard, forType: .string) }
 
+            let foundByName = try? AgentCommands.findPackage("beta", in: model)
+            let foundByID = foundByName.flatMap { try? AgentCommands.findPackage($0.agentID8, in: model) }
+            check("the CLI finds a package by name and by id",
+                  foundByName?.name == "beta" && foundByID?.uuid == foundByName?.uuid)
+
             let reopened = (try? context.fetch(FetchDescriptor<DiscoveredApp>())) ?? []
             check("results survive in the store", reopened.map(\.name) == ["beta"])
             check("names are cleaned", ItemTitle.clean("  Buy   milk ") == "Buy milk")

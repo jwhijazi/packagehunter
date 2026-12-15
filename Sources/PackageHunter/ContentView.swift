@@ -16,6 +16,8 @@ struct ContentView: View {
             AppDetail()
         }
         .task {
+            AgentRouter.model = model
+            AgentSocket.listen { AgentRouter.handle($0) }
             SeedData.insertIfRequested(into: model)
             SelfTest.runIfRequested(model: model)
             Snapshot.runIfRequested(model: model, openSettings: openSettings)

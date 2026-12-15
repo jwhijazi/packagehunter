@@ -880,8 +880,46 @@ UX:
   field, arrows move, Return opens, Escape closes); VoiceOver reads
   result name, Kind, and path
 
+## M12 — Agent CLI
+
+### S-038 `packagehunter` command line for scripts and agents
+As a script (or an agent), I run `packagehunter` in a terminal to
+list, search, and locate discovered packages, and steer the window —
+against the running app, over its private socket, never the database
+file.
+Screens: none (terminal); help text is the interface
+Depends: S-009, S-017
+Acceptance:
+- [self] `status`, `packages list`, `packages search`, `packages
+  show`, and `packages path` read through the running app in JSON
+  and plain forms; lists honor `--limit`/`--offset` with `total` and
+  `nextOffset`; `path` prints the bare path for shell substitution.
+- [self] `open <page|id>` switches the window page/selects the app
+  live; unknown ids and ambiguous names fail with `not_found`/
+  `usage` and the next command to run; `--no-launch` against a
+  stopped app exits 4 (`app_unavailable`).
+- [snap] `check-agent-cli.sh` passes against a test copy (help,
+  JSON output, error codes, read commands, MCP tool list); the main
+  window snapshots are unchanged.
+- [manual] From a terminal with the app closed, `packagehunter
+  list --json` starts the app in the background and answers; with
+  the app open, `packagehunter search uuid` finds the test package.
+Status: done
+
+UX:
+- Flow: `packagehunter <command>` -> socket -> running app (started
+  in the background when closed) -> one line back; `open` changes
+  the visible window at once
+- Surface: terminal only; commands are `<noun> <verb>`
+  (`packages list`) with top-level `list`/`search`/`path` aliases
+- States: app not running and `--no-launch` = exit 4 with the fix in
+  the message; ambiguous name = usage error naming the count
+- Words: ids are the first 8 uuid characters (any unique prefix
+  works); errors follow rules.md exit codes 0/1/2/3/4
+- Access: `help` and `help <command>` teach every command with
+  params and a runnable example; `--json` everywhere for scripts
+
 ## Later
-- S-038 CLI: `packagehunter list/search/path` for scripts and agents.
 - S-040 Open-source release: final name and bundle ID, notarized DMG,
   README with screenshots. Preceded by a full `mac-design` audit pass
   over every page in light and dark (the postponed design milestone);

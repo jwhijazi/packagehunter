@@ -74,8 +74,8 @@ extension AppModel {
 
     // MARK: - Quick search (S-037)
 
-    func quickSearchResults(query: String, among apps: [DiscoveredApp]) -> [DiscoveredApp] {
-        let ranked = QuickSearch.ranked(query: query, among: apps.map(\.scannedView))
+    func quickSearchResults(query: String, among apps: [DiscoveredApp], limit: Int = 8) -> [DiscoveredApp] {
+        let ranked = QuickSearch.ranked(query: query, among: apps.map(\.scannedView), limit: limit)
         let byPath = Dictionary(apps.map { ($0.path, $0) }, uniquingKeysWith: { first, _ in first })
         return ranked.compactMap { byPath[$0.path] }
     }

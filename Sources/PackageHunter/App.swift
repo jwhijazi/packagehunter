@@ -13,7 +13,6 @@ import SwiftUI
 //   APP_ACCENT=<id> PackageHunter      run with another accent from Theme.all (UI/Theme.swift)
 //   APP_GRID=1 PackageHunter           draw the 8 pt grid and the layout probes over the window
 
-@main
 struct PackageHunterApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var delegate
     @State private var model = AppModel(container: Store.makeContainer())

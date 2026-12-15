@@ -48,6 +48,7 @@ The bama plugin has a skill for each step: `mac-design` (design rules),
 `design-system` (accent and tokens), `layout-grid`, `ux-design`,
 `swift-swiftui`, `os-integrations`, `performance`, `build-and-verify`,
 `test-mac-app`, `app-icon`, `user-stories`, and `improve-loop`. Use them.
+Drive the app with `packagehunter`. See `.claude/skills/packagehunter/SKILL.md`.
 
 ## Git
 
