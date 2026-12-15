@@ -53,10 +53,13 @@ enum SeedData {
                 entryType: .symlink, symlinkTarget: "/opt/homebrew/Cellar/hello/2.12.3/bin/hello",
                 version: "2.12.3", sizeBytes: 193_300, formula: "hello"),
             ScannedApp(
+                name: "git", kind: .shell,
+                path: "/Users/jalal/bin/git", sourceFolder: "/Users/jalal/bin",
+                entryType: .script, sizeBytes: 512),
+            ScannedApp(
                 name: "brew", kind: .shell,
                 path: "/opt/homebrew/bin/brew", sourceFolder: "/opt/homebrew/bin",
-                entryType: .symlink, symlinkTarget: "/opt/homebrew/Homebrew/bin/brew",
-                sizeBytes: 2_500_000, isCore: true),
+                entryType: .binary, sizeBytes: 9_162, isCore: true),
             ScannedApp(
                 name: "backup.py", kind: .shell,
                 path: "/Users/jalal/.local/bin/backup.py", sourceFolder: "/Users/jalal/.local/bin",

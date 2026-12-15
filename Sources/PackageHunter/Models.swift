@@ -95,6 +95,14 @@ final class DiscoveredApp {
         return latest > installed
     }
 
+    /// This row as a scanner value, for the Kit's health findings.
+    var scannedView: ScannedApp {
+        ScannedApp(name: name, kind: appKind, path: path, sourceFolder: sourceFolder,
+                   entryType: entryKind, symlinkTarget: symlinkTarget, version: version,
+                   sizeBytes: sizeBytes, runtimeRequirement: runtimeRequirement,
+                   isCore: isCore, formula: formula)
+    }
+
     var isBrokenSymlink: Bool {
         entryKind == .symlink && !symlinkTarget.isEmpty
             && !FileManager.default.fileExists(atPath: symlinkTarget)
@@ -112,7 +120,7 @@ final class DiscoveredApp {
 
 /// The sidebar pages. Snapshot mode walks through every case.
 enum SidebarItem: String, CaseIterable, Identifiable {
-    case all, favorites, npm, shell, swift, brew
+    case all, favorites, npm, shell, swift, brew, health
 
     var id: String { rawValue }
 
@@ -124,6 +132,7 @@ enum SidebarItem: String, CaseIterable, Identifiable {
         case .shell: AppKind.shell.label
         case .swift: AppKind.swift.label
         case .brew: AppKind.brew.label
+        case .health: "Health"
         }
     }
 
@@ -135,13 +144,14 @@ enum SidebarItem: String, CaseIterable, Identifiable {
         case .shell: "terminal"
         case .swift: "swift"
         case .brew: "cup.and.saucer"
+        case .health: "exclamationmark.shield"
         }
     }
 
-    /// The Kind this page lists, or nil for All Apps and Favorites.
+    /// The Kind this page lists, or nil for All Apps, Favorites, and Health.
     var kind: AppKind? {
         switch self {
-        case .all, .favorites: nil
+        case .all, .favorites, .health: nil
         case .npm: .npm
         case .shell: .shell
         case .swift: .swift
@@ -196,6 +206,9 @@ final class AppModel {
     var updateAllDoneCount = 0
     var updateAllTotalCount = 0
     var updateAllTask: Task<Void, Never>?
+    /// Installed package dirs with no discovered command (S-035),
+    /// recomputed on launch and after every scan.
+    var unlinkedPackagePaths: [String] = []
     var updateFailure: (uuid: UUID, message: String)?
     var updateTask: Task<Void, Never>?
     var removeConfirmationUUID: UUID?
@@ -259,6 +272,7 @@ final class AppModel {
 
     private func finishScan(_ result: ScanResult) {
         replaceAll(with: result.apps)
+        refreshHealth()
         scanErrorLines = result.unreadableFolders.map { "Couldn't read \($0)" }
         scannedCount = result.apps.count
         isScanning = false
@@ -357,7 +371,11 @@ final class AppModel {
     }
 
     func revealInFinder(_ app: DiscoveredApp) {
-        NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: app.path)])
+        reveal(path: app.path)
+    }
+
+    func reveal(path: String) {
+        NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: path)])
     }
 
     func toggleFavorite(_ app: DiscoveredApp) {
@@ -395,6 +413,48 @@ final class AppModel {
             }
         }
         if changed { try? context.save() }
+    }
+
+    // MARK: - Health (S-035)
+
+    func brokenLinks(among apps: [DiscoveredApp]) -> [DiscoveredApp] {
+        let brokenPaths = Set(HealthFindings.brokenLinks(among: apps.map(\.scannedView)).map(\.path))
+        return apps.filter { brokenPaths.contains($0.path) }
+    }
+
+    func shadowedCommands(among apps: [DiscoveredApp]) -> [(name: String, apps: [DiscoveredApp])] {
+        HealthFindings.shadowedCommands(among: apps.map(\.scannedView)).map { group in
+            (name: group.name, apps: apps.filter { group.apps.map(\.path).contains($0.path) }
+                .sorted { $0.path < $1.path })
+        }
+    }
+
+    /// Recompute installed-but-unlinked package dirs from the current
+    /// rows and the real Cellar/node_modules folders beside the known
+    /// bin folders.
+    func refreshHealth() {
+        let context = container.mainContext
+        let apps = (try? context.fetch(FetchDescriptor<DiscoveredApp>())) ?? []
+        var discovered: Set<String> = []
+        for app in apps {
+            let target = app.symlinkTarget.isEmpty ? app.path : app.symlinkTarget
+            switch app.appKind {
+            case .brew:
+                if let info = BrewClassifier.classify(resolvedPath: target) {
+                    discovered.insert(info.cellarPath)
+                }
+            case .npm:
+                if let folder = ManagerCommands.packageFolder(forPath: target) {
+                    discovered.insert(folder)
+                }
+            case .shell, .swift:
+                break
+            }
+        }
+        unlinkedPackagePaths = HealthFindings.unlinkedPackagePaths(
+            knownFolders: ScanFolder.knownFolders(home: URL(filePath: NSHomeDirectory())),
+            discoveredPackageFolders: discovered
+        )
     }
 
     func insertScanned(_ scanned: ScannedApp) {

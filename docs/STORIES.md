@@ -686,12 +686,50 @@ UX:
 - Access: the dialog lists every package for VoiceOver before
   confirming; Escape cancels without running anything
 
+## M7 — Health
+
+### S-035 Health findings: broken links, shadowing, unlinked packages
+As the user, I open Health and see what is wrong with my installs —
+dead links, commands shadowed by duplicates, and packages installed
+with no command in PATH — instead of discovering it by accident.
+Screens: health-light.png, health-dark.png (seeded findings)
+Depends: S-002, S-010
+Acceptance:
+- [unit] Broken links are exactly the symlink apps whose target does
+  not exist (including npm bin links into deleted package folders).
+- [unit] Shadowed commands group apps by name across distinct paths;
+  a name found once is never a finding.
+- [unit] Installed-but-no-command lists Cellar formula directories
+  and global `node_modules` package directories that no discovered app
+  maps to (e.g. a library formula with no bin link).
+- [self] In the app: a fixture broken link, a duplicated name, and an
+  unlinked Cellar path each surface in the matching finding; removing
+  the fixture rows clears them.
+- [snap] The Health page groups findings under "Broken Links",
+  "Shadowed Commands", and "Installed, No Command" headers with
+  counts; an empty result shows "No Health Findings". Choosing a
+  broken/shadowed row selects that app; an unlinked row offers
+  Reveal in Finder for its folder.
+Status: done
+
+UX:
+- Flow: sidebar Health -> grouped findings -> choose a row -> app
+  selected in the list (or its folder revealed for unlinked) ->
+  detail pane shows the usual actions, including Remove for broken
+  npm links
+- Surface: sidebar page (a place people return to after installs and
+  removals); findings are grouped sections inside the list column
+- States: empty "No Health Findings" with "Your links are healthy."
+  and a Scan Now button; sections with no findings are omitted
+- Words: page "Health", headers "Broken Links", "Shadowed Commands",
+  "Installed, No Command"
+- Access: headers are section titles in VoiceOver order; every row is
+  a button or a selectable row with the app/path in its label
+
 ## Later
 
 - S-034 Manage Swift source packages: folder size, `Package.swift`
   versions and dependencies, update = `git pull`, remove = delete folder.
-- S-035 Health findings: broken symlinks, orphaned bin links, and the
-  same command shadowing itself in several PATH folders.
 - S-036 Include `/Applications` and `~/Applications` app bundles on their
   own "Apps" page, kept apart from found commands.
 - S-037 Menu-bar quick search panel with a global shortcut.

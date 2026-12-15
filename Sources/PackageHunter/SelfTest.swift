@@ -257,6 +257,27 @@ enum SelfTest {
                         && apps().first { $0.name == "hello" } == nil)
             }
 
+            model.insertScanned(ScannedApp(name: "deadlink", kind: .shell, path: "/tmp/ph-self/bin/deadlink",
+                                            sourceFolder: "/tmp/ph-self/bin", entryType: .symlink,
+                                            symlinkTarget: "/tmp/ph-self/bin/missing-target"))
+            model.insertScanned(ScannedApp(name: "beta", kind: .shell, path: "/tmp/ph-self/other/beta",
+                                            sourceFolder: "/tmp/ph-self/other", entryType: .binary))
+            // beta's fixture symlink target is a fake path that does
+            // not exist either, so it is broken in this store too.
+            check("health finds broken links",
+                  model.brokenLinks(among: apps()).map(\.name).sorted() == ["beta", "deadlink"])
+            check("health finds shadowed commands by name",
+                  model.shadowedCommands(among: apps()).first { $0.name == "beta" }?.apps.count == 2)
+            model.refreshHealth()
+            check("health finds installed packages with no command",
+                  model.unlinkedPackagePaths.contains { $0.hasPrefix("/opt/homebrew/Cellar/") })
+            for path in ["/tmp/ph-self/bin/deadlink", "/tmp/ph-self/other/beta"] {
+                if let temp = apps().first(where: { $0.path == path }) {
+                    context.delete(temp)
+                }
+            }
+            try? context.save()
+
             let savedPasteboard = NSPasteboard.general.string(forType: .string)
             if let betaApp = apps().first(where: { $0.name == "beta" }) {
                 model.copyPath(betaApp)

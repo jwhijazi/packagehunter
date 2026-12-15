@@ -20,6 +20,7 @@ struct ContentView: View {
             SelfTest.runIfRequested(model: model)
             Snapshot.runIfRequested(model: model, openSettings: openSettings)
             model.refreshCoreMarking()
+            model.refreshHealth()
             model.scanOnLaunchIfNeeded()
         }
     }
@@ -63,6 +64,45 @@ struct AppList: View {
         page == .all ? "No Apps Found" : "No \(page.title) Apps Found"
     }
 
+    /// Health findings (S-035), search-filtered like the normal list.
+    private var healthBroken: [DiscoveredApp] {
+        model.brokenLinks(among: apps).filter {
+            trimmedSearch.isEmpty || $0.name.localizedCaseInsensitiveContains(trimmedSearch)
+                || $0.path.localizedCaseInsensitiveContains(trimmedSearch)
+        }
+    }
+
+    private var healthShadowed: [(name: String, apps: [DiscoveredApp])] {
+        model.shadowedCommands(among: apps).filter {
+            trimmedSearch.isEmpty || $0.name.localizedCaseInsensitiveContains(trimmedSearch)
+        }
+    }
+
+    private var healthUnlinked: [String] {
+        model.unlinkedPackagePaths.filter {
+            trimmedSearch.isEmpty || $0.localizedCaseInsensitiveContains(trimmedSearch)
+        }
+    }
+
+    private var healthEmpty: Bool {
+        healthBroken.isEmpty && healthShadowed.isEmpty && healthUnlinked.isEmpty
+    }
+
+    /// One selectable app row with its context menu — shared by the
+    /// normal list and the health findings.
+    @ViewBuilder
+    private func appRow(_ app: DiscoveredApp) -> some View {
+        AppRow(app: app)
+            .tag(app.uuid)
+            .contextMenu {
+                Button("Reveal in Finder") { model.revealInFinder(app) }
+                Button("Copy Path") { model.copyPath(app) }
+                Button(app.isStarred ? "Remove from Favorites" : "Add to Favorites") {
+                    model.toggleFavorite(app)
+                }
+            }
+    }
+
     /// A selection pruned by a page switch or a search falls back to
     /// the first visible row, so the detail pane never shows an app
     /// that is not in the current list.
@@ -74,7 +114,7 @@ struct AppList: View {
     var body: some View {
         @Bindable var model = model
         return List(selection: $model.selection) {
-            if let folder = model.sourceFolderFilter {
+            if page != .health, let folder = model.sourceFolderFilter {
                 HStack(spacing: Space.sm) {
                     Image(systemName: "folder")
                     Text(folder)
@@ -86,6 +126,39 @@ struct AppList: View {
                 }
                 .accessibilityLabel("Showing only apps from \(folder)")
             }
+            if page == .health {
+                if !healthBroken.isEmpty {
+                    Section("Broken Links (\(healthBroken.count))") {
+                        ForEach(healthBroken) { appRow($0) }
+                    }
+                }
+                if !healthShadowed.isEmpty {
+                    Section("Shadowed Commands (\(healthShadowed.count))") {
+                        ForEach(healthShadowed.flatMap(\.apps)) { appRow($0) }
+                    }
+                }
+                if !healthUnlinked.isEmpty {
+                    Section("Installed, No Command (\(healthUnlinked.count))") {
+                        ForEach(healthUnlinked, id: \.self) { path in
+                            HStack(spacing: Space.sm) {
+                                Image(systemName: "folder")
+                                    .foregroundStyle(.secondary)
+                                Text(path)
+                                    .lineLimit(1)
+                                    .truncationMode(.middle)
+                                    .help(path)
+                                Spacer(minLength: Space.sm)
+                                Button { model.reveal(path: path) } label: {
+                                    Image(systemName: "arrow.up.forward.square")
+                                }
+                                .buttonStyle(.borderless)
+                                .help("Reveal in Finder")
+                                .accessibilityLabel("Reveal \(path) in Finder")
+                            }
+                        }
+                    }
+                }
+            } else {
             if model.isUpdatingAll {
                 HStack(spacing: Space.sm) {
                     ProgressView().controlSize(.small)
@@ -114,16 +187,7 @@ struct AppList: View {
                 }
                 .padding(.vertical, Space.xs)
             }
-            ForEach(visible) { app in
-                AppRow(app: app)
-                    .tag(app.uuid)
-                    .contextMenu {
-                        Button("Reveal in Finder") { model.revealInFinder(app) }
-                        Button("Copy Path") { model.copyPath(app) }
-                        Button(app.isStarred ? "Remove from Favorites" : "Add to Favorites") {
-                            model.toggleFavorite(app)
-                        }
-                    }
+            ForEach(visible) { appRow($0) }
             }
         }
         .searchable(text: $searchText, prompt: "Search")
@@ -137,12 +201,21 @@ struct AppList: View {
                 + "\n\nEach update runs npm install -g <package>@latest.")
         }
         .overlay {
-            if !model.isScanning && visible.isEmpty {
+            if !model.isScanning && (visible.isEmpty || (page == .health && healthEmpty)) {
                 if !trimmedSearch.isEmpty {
                     ContentUnavailableView {
                         Label("No Apps Match “\(trimmedSearch)”", systemImage: "magnifyingglass")
                     } actions: {
                         Button("Clear Search") { searchText = "" }
+                            .buttonStyle(.borderedProminent)
+                    }
+                } else if page == .health {
+                    ContentUnavailableView {
+                        Label("No Health Findings", systemImage: page.symbol)
+                    } description: {
+                        Text("Your links are healthy.")
+                    } actions: {
+                        Button("Scan Now") { model.scanNow() }
                             .buttonStyle(.borderedProminent)
                     }
                 } else if page == .favorites {
