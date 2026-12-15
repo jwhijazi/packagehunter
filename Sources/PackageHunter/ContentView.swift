@@ -441,12 +441,16 @@ struct AppIcon: View {
     }
 }
 
-/// The favorite star, visible only on hover or when favorited
-/// (S-044) — the detail pane and context menu always offer it.
+/// The favorite star, visible only while its row is hovered or
+/// when favorited (S-044) — the detail pane and context menu always
+/// offer it. Hover is tracked by the row, not here: a button cannot
+/// be hovered into visibility by aiming at its invisible frame.
 struct FavoriteStarButton: View {
     @Environment(AppModel.self) private var model
     let app: DiscoveredApp
-    @State private var hovering = false
+    var isVisible: Bool
+
+    private var showsStar: Bool { app.isStarred || isVisible }
 
     var body: some View {
         Button { model.toggleFavorite(app) } label: {
@@ -455,18 +459,19 @@ struct FavoriteStarButton: View {
         }
         .buttonStyle(.borderless)
         .foregroundStyle(Palette.accentText)
-        .opacity(app.isStarred || hovering ? 1 : 0)
-        .disabled(!(app.isStarred || hovering))
-        .onHover { hovering = $0 }
+        .opacity(showsStar ? 1 : 0)
+        .disabled(!showsStar)
         .help(app.isStarred ? "Remove from Favorites" : "Add to Favorites")
         .accessibilityLabel(app.isStarred ? "Remove from Favorites" : "Add to Favorites")
-        .accessibilityHidden(!(app.isStarred || hovering))
+        .accessibilityHidden(!showsStar)
     }
 }
 
 struct AppRow: View {
     let app: DiscoveredApp
     let page: SidebarItem
+    @State private var hovering = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     /// The Kind word appears only on mixed pages (S-044) — on a Kind
     /// page it would repeat the page title on every row.
@@ -482,8 +487,20 @@ struct AppRow: View {
             }
             .accessibilityLabel(accessibilityText)
             Spacer(minLength: Space.sm)
-            FavoriteStarButton(app: app)
+            FavoriteStarButton(app: app, isVisible: hovering)
         }
+        .contentShape(Rectangle())
+        // onContinuousHover, not onHover: inside a macOS List the
+        // table view swallows plain hover tracking, so the star
+        // never appeared (the continuous variant is built for
+        // scroll/list contexts and recomputes while scrolling).
+        .onContinuousHover(coordinateSpace: .local) { phase in
+            switch phase {
+            case .active: hovering = true
+            case .ended: hovering = false
+            }
+        }
+        .animation(reduceMotion ? nil : Motion.quick, value: hovering)
     }
 
     /// Version (or "installed → latest" when outdated), the one-line

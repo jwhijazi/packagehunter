@@ -2,6 +2,19 @@
 
 Symptom, cause, fix — and the rule to carry forward.
 
+## Hover star never appeared on list rows (2026-12-15, S-044 follow-up)
+
+- Symptom: hovering a list row never revealed the favorite star.
+- Cause: hover was tracked on the star button itself, so it only
+  appeared once the cursor was already on its invisible 20pt frame;
+  and plain `onHover` is unreliable inside a macOS `List` besides.
+- Fix: hover is tracked on the whole row with
+  `onContinuousHover` (the list-safe variant) and passed down to
+  the star, with the row's `contentShape` covering the spacer.
+- Rule: reveal-on-hover affordances must track hover on their
+  container, never on the hidden control itself — and in lists,
+  use `onContinuousHover`.
+
 ## Homebrew list showed binaries, not packages (2026-12-15, S-043)
 
 - Symptom: the Homebrew page listed `adaparse`, `lz4c`, `lz4cat`,
