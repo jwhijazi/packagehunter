@@ -8,7 +8,7 @@ for milestone 1; later stories add terms before they are built.
 | Term | Means | Not |
 | --- | --- | --- |
 | App | One installed thing PackageHunter found: an app bundle, an npm package's command, a shell command, or a Swift binary | tool, package, item, entry |
-| Kind | Where an app came from: `npm`, Shell, or Swift | source, type, ecosystem |
+| Kind | Where an app came from: `npm`, Shell, Swift, Homebrew, App, or Swift Package | source, type, ecosystem |
 | Source Folder | The folder PackageHunter scanned and found the app in, for example `/opt/homebrew/bin` | location, directory |
 | Entry Type | What the file on disk is: App Bundle, Binary, Script, or Symlink | format, nature |
 | Size on Disk | Total bytes the app's own files occupy; symlink targets outside the app are not double-counted | Weight, Footprint |

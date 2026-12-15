@@ -288,6 +288,37 @@ enum SelfTest {
             }
             try? context.save()
 
+            let swiftPkgDir = FileManager.default.temporaryDirectory
+                .appending(path: "ph-swiftpkg-\(UUID().uuidString)", directoryHint: .isDirectory)
+            try? FileManager.default.createDirectory(at: swiftPkgDir, withIntermediateDirectories: true)
+            try? Data("// swift-tools-version: 6.0\n".utf8)
+                .write(to: swiftPkgDir.appending(path: "Package.swift"))
+            model.insertScanned(ScannedApp(name: "swiftpkg", kind: .swiftPackage, path: swiftPkgDir.path,
+                                            sourceFolder: "/tmp", entryType: .packageFolder,
+                                            version: "1.0.0", isGitRepo: true))
+            if let pkg = apps().first(where: { $0.path == swiftPkgDir.path }) {
+                model.requestUpdateConfirmation(pkg)
+                check("a git swift package arms an update confirmation",
+                      model.updateConfirmationUUID == pkg.uuid)
+                model.updateConfirmationUUID = nil
+                let pkgBox = CommandBox()
+                let pkgRunner = FakeRunner(box: pkgBox, output: CommandOutput(exitCode: 0, stdout: "ok", stderr: ""))
+                let updatedPkg = await model.performUpdate(pkg, runner: pkgRunner, managerPath: "/fixture/bin/git")
+                check("swift update runs git pull --ff-only in the folder",
+                      updatedPkg && pkgBox.commands.first?.arguments == ["-C", swiftPkgDir.path, "pull", "--ff-only"]
+                        && pkgBox.commands.first?.executable == "/fixture/bin/git")
+                check("swift removal plan is exactly its folder",
+                      model.removalPlan(for: pkg, among: apps()) == [swiftPkgDir.path])
+                let removedPkg = await model.performRemove(pkg, runner: pkgRunner, managerPath: "/fixture/bin/git",
+                                                            onSuccess: { context.delete(pkg); try? context.save() })
+                check("swift removal deletes the folder and drops the row",
+                      removedPkg && !FileManager.default.fileExists(atPath: swiftPkgDir.path)
+                        && apps().first { $0.path == swiftPkgDir.path } == nil)
+            } else {
+                check("swift package fixture inserted", false)
+            }
+            try? FileManager.default.removeItem(atPath: swiftPkgDir.path)
+
             let savedPasteboard = NSPasteboard.general.string(forType: .string)
             if let betaApp = apps().first(where: { $0.name == "beta" }) {
                 model.copyPath(betaApp)

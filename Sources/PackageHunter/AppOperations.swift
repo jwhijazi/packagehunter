@@ -93,29 +93,44 @@ extension AppModel {
         switch app.appKind {
         case .npm: return ManagerCommands.resolveNPM(home: home, sourceFolder: app.sourceFolder)
         case .brew: return ManagerCommands.resolveBrew(home: home, sourceFolder: app.sourceFolder)
+        case .swiftPackage: return ManagerCommands.resolveGit()
         case .shell, .swift, .app: return nil
         }
     }
 
     func updateCommand(for app: DiscoveredApp, managerPath: String) -> ManagerCommand {
-        app.appKind == .brew
-            ? ManagerCommands.brewUpdate(brew: managerPath, formula: app.formula)
-            : ManagerCommands.npmUpdate(npm: managerPath, package: app.name)
+        switch app.appKind {
+        case .brew: return ManagerCommands.brewUpdate(brew: managerPath, formula: app.formula)
+        case .swiftPackage: return ManagerCommands.gitPullCommand(git: managerPath, path: app.path)
+        case .npm: return ManagerCommands.npmUpdate(npm: managerPath, package: app.name)
+        case .shell, .swift, .app: return ManagerCommand(executable: managerPath, arguments: [])
+        }
+    }
+
+    /// The manager's display name for failure messages.
+    func managerName(for app: DiscoveredApp) -> String {
+        switch app.appKind {
+        case .brew: "brew"
+        case .swiftPackage: "git"
+        default: "npm"
+        }
     }
 
     func removeCommand(for app: DiscoveredApp, managerPath: String) -> ManagerCommand {
-        app.appKind == .brew
-            ? ManagerCommands.brewRemove(brew: managerPath, formula: app.formula)
-            : ManagerCommands.npmRemove(npm: managerPath, package: app.name)
+        switch app.appKind {
+        case .brew: return ManagerCommands.brewRemove(brew: managerPath, formula: app.formula)
+        case .npm: return ManagerCommands.npmRemove(npm: managerPath, package: app.name)
+        case .shell, .swift, .app, .swiftPackage: return ManagerCommand(executable: managerPath, arguments: [])
+        }
     }
 
     /// Update one npm app to its latest version through npm itself,
     /// then rescan so the new version (and cleared update state) show.
     /// Core apps may be updated; only removal is blocked for them.
     func updateApp(_ app: DiscoveredApp) {
-        guard app.appKind == .npm || app.appKind == .brew, updatingUUID == nil else { return }
+        guard app.appKind == .npm || app.appKind == .brew || app.appKind == .swiftPackage, updatingUUID == nil else { return }
         guard let managerPath = managerPath(for: app) else {
-            updateFailure = (app.uuid, "Couldn't find \(app.appKind == .brew ? "brew" : "npm") to update \(app.name).")
+            updateFailure = (app.uuid, "Couldn't find \(managerName(for: app)) to update \(app.name).")
             return
         }
         updateTask = Task { @MainActor in
@@ -187,7 +202,8 @@ extension AppModel {
     /// Updating always asks first (like removal asks): the button
     /// only arms the confirmation; `confirmUpdate` runs it.
     func requestUpdateConfirmation(_ app: DiscoveredApp) {
-        guard (app.appKind == .npm && app.updateAvailable) || app.appKind == .brew else { return }
+        guard (app.appKind == .npm && app.updateAvailable) || app.appKind == .brew
+            || (app.appKind == .swiftPackage && app.isGitRepo) else { return }
         updateConfirmationUUID = app.uuid
     }
 
@@ -200,7 +216,7 @@ extension AppModel {
     /// false (and records the failure for the detail pane) when the
     /// manager exits non-zero or cannot be run; the app is unchanged.
     func performUpdate(_ app: DiscoveredApp, runner: any CommandRunning, managerPath: String) async -> Bool {
-        guard app.appKind == .npm || app.appKind == .brew, updatingUUID == nil else { return false }
+        guard app.appKind == .npm || app.appKind == .brew || app.appKind == .swiftPackage, updatingUUID == nil else { return false }
         updatingUUID = app.uuid
         if updateFailure?.uuid == app.uuid { updateFailure = nil }
         let command = updateCommand(for: app, managerPath: managerPath)
@@ -249,6 +265,8 @@ extension AppModel {
             if !apps.contains(where: { $0.uuid == app.uuid }) {
                 files.append(app.path)
             }
+        case .swiftPackage:
+            files.append(app.path)
         case .shell, .swift, .app:
             return []
         }
@@ -270,7 +288,7 @@ extension AppModel {
     /// first (behind the button's spinner) so the dialog can warn
     /// about dependents with current data.
     func requestRemoveConfirmation(_ app: DiscoveredApp) {
-        guard canRemove(app), app.appKind == .npm || app.appKind == .brew else { return }
+        guard canRemove(app), app.appKind == .npm || app.appKind == .brew || app.appKind == .swiftPackage else { return }
         if app.appKind == .brew {
             preparingRemoveUUID = app.uuid
             removePrepTask = Task { @MainActor in
@@ -292,14 +310,15 @@ extension AppModel {
     }
 
     func removeApp(_ app: DiscoveredApp) {
-        guard canRemove(app), app.appKind == .npm || app.appKind == .brew else { return }
+        guard canRemove(app), app.appKind == .npm || app.appKind == .brew || app.appKind == .swiftPackage else { return }
         removeConfirmationUUID = nil
-        guard let managerPath = managerPath(for: app) else {
-            removeFailure = (app.uuid, "Couldn't find \(app.appKind == .brew ? "brew" : "npm") to remove \(app.name).")
+        let resolvedManagerPath = managerPath(for: app)
+        guard app.appKind == .swiftPackage || resolvedManagerPath != nil else {
+            removeFailure = (app.uuid, "Couldn't find \(managerName(for: app)) to remove \(app.name).")
             return
         }
         removeTask = Task { @MainActor in
-            if await self.performRemove(app, runner: ProcessCommandRunner(), managerPath: managerPath, onSuccess: { self.scanNow() }) {
+            if await self.performRemove(app, runner: ProcessCommandRunner(), managerPath: resolvedManagerPath ?? "git", onSuccess: { self.scanNow() }) {
                 // performRemove already handed off to the rescan.
             }
         }
@@ -314,9 +333,24 @@ extension AppModel {
     /// drops the row; tests delete the fixture row instead).
     func performRemove(_ app: DiscoveredApp, runner: any CommandRunning, managerPath: String,
                        onSuccess: () async -> Void = {}) async -> Bool {
-        guard canRemove(app), app.appKind == .npm || app.appKind == .brew, removingUUID == nil else { return false }
+        guard canRemove(app), app.appKind == .npm || app.appKind == .brew || app.appKind == .swiftPackage, removingUUID == nil else { return false }
         removingUUID = app.uuid
         if removeFailure?.uuid == app.uuid { removeFailure = nil }
+        // Swift packages have no manager to uninstall through: the
+        // folder itself is the package, so removal deletes it (the
+        // confirmation already named exactly this path).
+        if app.appKind == .swiftPackage {
+            do {
+                try FileManager.default.removeItem(atPath: app.path)
+                removingUUID = nil
+                await onSuccess()
+                return true
+            } catch {
+                removingUUID = nil
+                removeFailure = (app.uuid, "Couldn't remove \(app.name).")
+                return false
+            }
+        }
         let command = removeCommand(for: app, managerPath: managerPath)
         do {
             let output = try await runner.run(command)

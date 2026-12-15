@@ -758,10 +758,50 @@ UX:
 - Words: page "Apps", Kind "App"
 - Access: VoiceOver reads "Safari, App, version 18.0"
 
-## Later
+## M9 — Swift Packages
 
-- S-034 Manage Swift source packages: folder size, `Package.swift`
-  versions and dependencies, update = `git pull`, remove = delete folder.
+### S-034 Discover and manage Swift source packages
+As the user, I see my Swift package checkouts — projects and
+dependencies sitting in Developer folders and Xcode's DerivedData —
+with their size, version, and declared dependencies, and I can update
+them with `git pull` or remove the folder after confirmation.
+Screens: swiftpackages-light.png (seeded package)
+Depends: S-002, S-010, S-015, S-016, S-017, S-020, S-021
+Acceptance:
+- [unit] Scanner finds package directories (containing
+  `Package.swift`) at depth 1–2 under known roots (`~/Developer`,
+  `~/development`, `~/Projects`, `~/projects`) and in
+  `DerivedData/*/SourcePackages/checkouts/*`; nested packages inside
+  a found package and deeper nests are not reported.
+- [unit] Dependencies are the direct `.package(...)` declarations
+  parsed from the manifest text (by `name:` or from the `url:` last
+  component, `.git` stripped), de-duplicated.
+- [unit] Version is the exact git tag at HEAD when present, else the
+  short commit hash; a non-git folder reads "—" and offers no update.
+- [self] Updating a fixture package runs `git -C <dir> pull --ff-only`
+  through the fake runner; removing one deletes exactly its folder
+  after confirmation and the row drops on rescan.
+- [snap] A "Swift Packages" sidebar page lists Kind "Swift Package"
+  rows kept out of All Apps; detail shows Version, Size on Disk, and
+  direct dependencies, with Update (git repos only) and Remove…
+  actions like the other managers.
+Status: done
+
+UX:
+- Flow: scan -> Swift Packages page -> select a package -> detail
+  shows version/size/direct dependencies -> Update (confirmation
+  naming the git command) or Remove… (confirmation naming the folder)
+- Surface: sidebar page (S-010 pattern); dialogs in the detail pane
+  (S-019/S-021 patterns)
+- States: no git repo = no Update button (folder delete still
+  offered after confirmation); dirty working tree is git's own
+  refusal, shown inline from git's output
+- Words: page "Swift Packages", Kind "Swift Package", Entry Type
+  "Package Folder"
+- Access: VoiceOver reads "swift-argument-parser, Swift Package,
+  version 1.7.0"
+
+## Later
 - S-037 Menu-bar quick search panel with a global shortcut.
 - S-038 CLI: `packagehunter list/search/path` for scripts and agents.
 - S-039 Custom scan folders, added in Settings.

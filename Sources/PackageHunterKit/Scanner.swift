@@ -7,6 +7,7 @@ public enum AppKind: String, Codable, Sendable, CaseIterable {
     case swift
     case brew
     case app
+    case swiftPackage
 
     public var label: String {
         switch self {
@@ -15,6 +16,7 @@ public enum AppKind: String, Codable, Sendable, CaseIterable {
         case .swift: "Swift"
         case .brew: "Homebrew"
         case .app: "App"
+        case .swiftPackage: "Swift Package"
         }
     }
 }
@@ -25,6 +27,7 @@ public enum EntryType: String, Codable, Sendable {
     case binary = "Binary"
     case script = "Script"
     case symlink = "Symlink"
+    case packageFolder = "Package Folder"
 
     public var label: String { rawValue }
 }
@@ -64,11 +67,15 @@ public struct ScannedApp: Codable, Sendable, Equatable {
     /// The Homebrew formula identifier (`openssl@4`) for brew apps;
     /// empty for other kinds. Bin names differ from formulae here.
     public var formula: String
+    /// True when the package folder is a git working tree (S-034
+    /// updates run `git pull` there); false for plain folders.
+    public var isGitRepo: Bool
 
     public init(name: String, kind: AppKind, path: String, sourceFolder: String,
                 entryType: EntryType, symlinkTarget: String = "", version: String = "—",
                 sizeBytes: Int64 = 0, dependencies: [DependencyNode] = [],
-                runtimeRequirement: String = "", isCore: Bool = false, formula: String = "") {
+                runtimeRequirement: String = "", isCore: Bool = false, formula: String = "",
+                isGitRepo: Bool = false) {
         self.name = name
         self.kind = kind
         self.path = path
@@ -81,6 +88,7 @@ public struct ScannedApp: Codable, Sendable, Equatable {
         self.runtimeRequirement = runtimeRequirement
         self.isCore = isCore
         self.formula = formula
+        self.isGitRepo = isGitRepo
     }
 }
 
@@ -110,11 +118,20 @@ public struct ScanFolder: Sendable, Equatable {
     public var isSwiftBin: Bool
     /// Entries here are GUI app bundles (e.g. /Applications).
     public var isApplications: Bool
+    /// This folder is a root holding Swift package checkouts at
+    /// depth 1–2 (e.g. ~/Developer).
+    public var isPackageRoot: Bool
+    /// This folder is Xcode's DerivedData: packages live at
+    /// <project>/SourcePackages/checkouts/<package>.
+    public var isDerivedData: Bool
 
-    public init(url: URL, isSwiftBin: Bool = false, isApplications: Bool = false) {
+    public init(url: URL, isSwiftBin: Bool = false, isApplications: Bool = false,
+                isPackageRoot: Bool = false, isDerivedData: Bool = false) {
         self.url = url
         self.isSwiftBin = isSwiftBin
         self.isApplications = isApplications
+        self.isPackageRoot = isPackageRoot
+        self.isDerivedData = isDerivedData
     }
 
     /// The fixed known locations, relative to the home folder. Deliberately
@@ -138,6 +155,11 @@ public struct ScanFolder: Sendable, Equatable {
             ScanFolder(url: URL(filePath: "/Applications", directoryHint: .isDirectory), isApplications: true),
             ScanFolder(url: homeURL("Applications"), isApplications: true),
         ]
+        folders += ["Developer", "development", "Projects", "projects"].map {
+            ScanFolder(url: homeURL($0), isPackageRoot: true)
+        }
+        folders.append(ScanFolder(
+            url: homeURL("Library/Developer/Xcode/DerivedData"), isDerivedData: true))
         // Version-manager installs: fnm and nvm keep one prefix per Node
         // version, each with its own bin folder holding node/npm links.
         for pattern in [".local/share/fnm/node-versions", ".nvm/versions/node"] {
@@ -189,10 +211,111 @@ public struct FolderScanner: Sendable {
                 onProgress?(apps.count)
             }
         }
+        // Swift package checkouts (S-034): folders holding a
+        // Package.swift under the known roots / DerivedData.
+        for folder in folders where folder.isPackageRoot || folder.isDerivedData {
+            guard fileManager.fileExists(atPath: folder.url.path) else { continue }
+            for dir in packageDirectories(in: folder) {
+                let app = scanPackage(at: dir)
+                guard seenPaths.insert(app.path).inserted else { continue }
+                apps.append(app)
+                onProgress?(apps.count)
+            }
+        }
         apps.sort {
             ($0.name.lowercased(), $0.path) < ($1.name.lowercased(), $1.path)
         }
         return ScanResult(apps: apps, unreadableFolders: unreadable)
+    }
+
+    // MARK: - Swift packages (S-034)
+
+    private func hasManifest(_ dir: URL) -> Bool {
+        fileManager.fileExists(atPath: dir.appending(path: "Package.swift").path)
+    }
+
+    private func subdirectories(of dir: URL) -> [URL] {
+        guard let entries = try? fileManager.contentsOfDirectory(at: dir, includingPropertiesForKeys: [.isDirectoryKey, .isSymbolicLinkKey], options: [.skipsHiddenFiles]) else { return [] }
+        return entries.filter {
+            let values = try? $0.resourceValues(forKeys: [.isDirectoryKey, .isSymbolicLinkKey])
+            return values?.isDirectory == true && values?.isSymbolicLink != true
+        }
+        .sorted { $0.lastPathComponent < $1.lastPathComponent }
+    }
+
+    /// Package dirs under a root: depth 1–2 for plain roots (stopping
+    /// at a package so nested samples stay hidden), direct checkouts
+    /// for DerivedData.
+    func packageDirectories(in folder: ScanFolder) -> [URL] {
+        var found: [URL] = []
+        if folder.isDerivedData {
+            for project in subdirectories(of: folder.url) {
+                let checkouts = project.appending(path: "SourcePackages/checkouts", directoryHint: .isDirectory)
+                for dir in subdirectories(of: checkouts) where hasManifest(dir) {
+                    found.append(dir)
+                }
+            }
+            return found
+        }
+        func walk(_ dir: URL, depth: Int) {
+            for entry in subdirectories(of: dir) {
+                if hasManifest(entry) {
+                    found.append(entry)
+                } else if depth < 2 {
+                    walk(entry, depth: depth + 1)
+                }
+            }
+        }
+        walk(folder.url, depth: 1)
+        return found
+    }
+
+    private func scanPackage(at dir: URL) -> ScannedApp {
+        let manifestText = (try? String(contentsOf: dir.appending(path: "Package.swift"), encoding: .utf8)) ?? ""
+        let dependencies = SwiftPackageManifest.dependencies(in: manifestText)
+            .map { DependencyNode(name: $0, version: "—", installed: true) }
+        let (version, isGit) = gitVersion(at: dir)
+        let name = ItemTitle.clean(dir.lastPathComponent)
+        return ScannedApp(
+            name: name,
+            kind: .swiftPackage,
+            path: dir.path,
+            sourceFolder: dir.deletingLastPathComponent().path,
+            entryType: .packageFolder,
+            version: version,
+            sizeBytes: folderSize(dir),
+            dependencies: dependencies,
+            isCore: CoreClassifier.isCore(name: name, kind: .swiftPackage,
+                                          sourceFolder: dir.deletingLastPathComponent().path, symlinkTarget: ""),
+            isGitRepo: isGit
+        )
+    }
+
+    /// Exact tag at HEAD when present, else the short commit hash.
+    /// ("—", false) outside a git working tree.
+    private func gitVersion(at dir: URL) -> (version: String, isGit: Bool) {
+        guard let git = ManagerCommands.resolveGit() else { return ("—", false) }
+        func runGit(_ args: [String]) -> String? {
+            let process = Process()
+            process.executableURL = URL(filePath: git)
+            process.arguments = ["-C", dir.path] + args
+            let pipe = Pipe()
+            process.standardOutput = pipe
+            process.standardError = Pipe()
+            do { try process.run() } catch { return nil }
+            process.waitUntilExit()
+            guard process.terminationStatus == 0 else { return nil }
+            let data = pipe.fileHandleForReading.readDataToEndOfFile()
+            return String(decoding: data, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
+        }
+        guard runGit(["rev-parse", "--is-inside-work-tree"]) == "true" else { return ("—", false) }
+        if let tag = runGit(["describe", "--tags", "--exact-match", "HEAD"]), !tag.isEmpty {
+            return (tag, true)
+        }
+        if let hash = runGit(["rev-parse", "--short", "HEAD"]), !hash.isEmpty {
+            return (hash, true)
+        }
+        return ("—", true)
     }
 
     // MARK: - One entry
@@ -247,6 +370,8 @@ public struct FolderScanner: Sendable {
         var formula = ""
 
         switch kind {
+        case .swiftPackage:
+            break //Packages are found by enumeration (scanPackage), never in a bin folder.
         case .app:
             version = bundleVersion(at: resolved)
             sizeBytes = folderSize(resolved)

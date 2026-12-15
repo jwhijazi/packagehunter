@@ -27,6 +27,8 @@ final class DiscoveredApp {
     var isCore: Bool = false
     /// Homebrew formula identifier (`openssl@4`); empty for other kinds.
     var formula: String = ""
+    /// True for a Swift package folder that is a git working tree.
+    var isGitRepo: Bool = false
     var isStarred: Bool = false
     var createdAt: Date = Date.now
     /// A stable id for links, sync, and the agent CLI.
@@ -48,6 +50,7 @@ final class DiscoveredApp {
         runtimeRequirement = scanned.runtimeRequirement
         isCore = scanned.isCore
         formula = scanned.formula
+        isGitRepo = scanned.isGitRepo
         if let data = try? JSONEncoder().encode(scanned.dependencies),
            let text = String(data: data, encoding: .utf8) {
             dependenciesJSON = text
@@ -100,7 +103,7 @@ final class DiscoveredApp {
         ScannedApp(name: name, kind: appKind, path: path, sourceFolder: sourceFolder,
                    entryType: entryKind, symlinkTarget: symlinkTarget, version: version,
                    sizeBytes: sizeBytes, runtimeRequirement: runtimeRequirement,
-                   isCore: isCore, formula: formula)
+                   isCore: isCore, formula: formula, isGitRepo: isGitRepo)
     }
 
     var isBrokenSymlink: Bool {
@@ -115,13 +118,14 @@ final class DiscoveredApp {
         case .swift: "swift"
         case .brew: "cup.and.saucer"
         case .app: "app.badge"
+        case .swiftPackage: "swift"
         }
     }
 }
 
 /// The sidebar pages. Snapshot mode walks through every case.
 enum SidebarItem: String, CaseIterable, Identifiable {
-    case all, favorites, apps, npm, shell, swift, brew, health
+    case all, favorites, apps, npm, shell, swift, swiftpackages, brew, health
 
     var id: String { rawValue }
 
@@ -133,6 +137,7 @@ enum SidebarItem: String, CaseIterable, Identifiable {
         case .shell: AppKind.shell.label
         case .swift: AppKind.swift.label
         case .apps: "Apps"
+        case .swiftpackages: "Swift Packages"
         case .brew: AppKind.brew.label
         case .health: "Health"
         }
@@ -147,6 +152,7 @@ enum SidebarItem: String, CaseIterable, Identifiable {
         case .swift: "swift"
         case .brew: "cup.and.saucer"
         case .health: "exclamationmark.shield"
+        case .swiftpackages: "swift"
         case .apps: "app.badge"
         }
     }
@@ -160,6 +166,7 @@ enum SidebarItem: String, CaseIterable, Identifiable {
         case .swift: .swift
         case .brew: .brew
         case .apps: .app
+        case .swiftpackages: .swiftPackage
         }
     }
 }
@@ -326,7 +333,7 @@ final class AppModel {
         if page == .all {
             // GUI bundles live on their own Apps page, kept apart
             // from the found commands (S-036).
-            result = result.filter { $0.appKind != .app }
+            result = result.filter { $0.appKind != .app && $0.appKind != .swiftPackage }
         } else if page == .favorites {
             result = result.filter(\.isStarred)
         } else if let kind = page.kind {
@@ -455,7 +462,7 @@ final class AppModel {
                 if let folder = ManagerCommands.packageFolder(forPath: target) {
                     discovered.insert(folder)
                 }
-            case .shell, .swift, .app:
+            case .shell, .swift, .app, .swiftPackage:
                 break
             }
         }

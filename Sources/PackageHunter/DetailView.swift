@@ -68,7 +68,7 @@ struct AppDetail: View {
                     }
                 }
                 Section("Actions") {
-                    if app.appKind == .npm || app.appKind == .brew {
+                    if app.appKind == .npm || app.appKind == .brew || app.appKind == .swiftPackage {
                         if model.updatingUUID == app.uuid {
                             HStack(spacing: Space.sm) {
                                 ProgressView().controlSize(.small)
@@ -81,6 +81,13 @@ struct AppDetail: View {
                                 model.requestUpdateConfirmation(app)
                             }
                             .help("Update \(app.formula) with Homebrew")
+                        } else if app.appKind == .swiftPackage {
+                            if app.isGitRepo {
+                                Button("Update") {
+                                    model.requestUpdateConfirmation(app)
+                                }
+                                .help("Update \(app.name) with git pull")
+                            }
                         } else if app.updateAvailable {
                             Button("Update to \(app.latestVersion)") {
                                 model.requestUpdateConfirmation(app)
@@ -109,7 +116,7 @@ struct AppDetail: View {
                     Button("Check for Updates") { model.checkForUpdates(only: app) }
                         .disabled(app.appKind != .npm)
                         .help(app.appKind == .npm ? "Check this app for updates" : "Only npm apps can be checked here")
-                    if model.canRemove(app), app.appKind == .npm || app.appKind == .brew {
+                    if model.canRemove(app), app.appKind == .npm || app.appKind == .brew || app.appKind == .swiftPackage {
                         if model.preparingRemoveUUID == app.uuid {
                             HStack(spacing: Space.sm) {
                                 ProgressView().controlSize(.small)
@@ -190,7 +197,11 @@ struct AppDetail: View {
     }
 
     private func updateTitle(for app: DiscoveredApp) -> String {
-        app.appKind == .brew ? "Update \(app.formula)?" : "Update \(app.name) to \(app.latestVersion)?"
+        switch app.appKind {
+        case .brew: "Update \(app.formula)?"
+        case .swiftPackage: "Update \(app.name)?"
+        default: "Update \(app.name) to \(app.latestVersion)?"
+        }
     }
 
     /// The exact command an update confirmation will run, named
@@ -201,6 +212,12 @@ struct AppDetail: View {
                 return "This will run:\n\(ManagerCommands.brewUpdate(brew: brew, formula: app.formula).displayString)"
             }
             return "brew couldn't be found on this Mac, so \(app.name) can't be updated from here."
+        }
+        if app.appKind == .swiftPackage {
+            if let git = ManagerCommands.resolveGit() {
+                return "This will run:\n\(ManagerCommands.gitPullCommand(git: git, path: app.path).displayString)"
+            }
+            return "git couldn't be found on this Mac, so \(app.name) can't be updated from here."
         }
         let home = URL(filePath: NSHomeDirectory())
         if let npm = ManagerCommands.resolveNPM(home: home, sourceFolder: app.sourceFolder) {

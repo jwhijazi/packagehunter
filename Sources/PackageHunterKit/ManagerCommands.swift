@@ -100,6 +100,20 @@ public enum ManagerCommands {
         return nil
     }
 
+    /// Pull one Swift package checkout fast-forward to its remote.
+    public static func gitPullCommand(git: String, path: String) -> ManagerCommand {
+        ManagerCommand(executable: git, arguments: ["-C", path, "pull", "--ff-only"])
+    }
+
+    /// Find `git` itself: the Xcode command line tools copy first,
+    /// then the Homebrew prefixes. Never PATH.
+    public static func resolveGit() -> String? {
+        for candidate in ["/usr/bin/git", "/opt/homebrew/bin/git", "/usr/local/bin/git"] {
+            if FileManager.default.isExecutableFile(atPath: candidate) { return candidate }
+        }
+        return nil
+    }
+
     /// The package folder an npm entry belongs to, derived from any
     /// path inside it (a bin symlink's target, say). Used to list the
     /// exact files a removal will delete, before anything runs.

@@ -57,6 +57,12 @@ enum SeedData {
                 path: "/Users/jalal/bin/git", sourceFolder: "/Users/jalal/bin",
                 entryType: .script, sizeBytes: 512),
             ScannedApp(
+                name: "swift-argument-parser", kind: .swiftPackage,
+                path: "/Users/jalal/Developer/swift-argument-parser", sourceFolder: "/Users/jalal/Developer",
+                entryType: .packageFolder, version: "1.7.0", sizeBytes: 4_000_000,
+                dependencies: [DependencyNode(name: "swift-collections", version: "—", installed: true)],
+                isGitRepo: true),
+            ScannedApp(
                 name: "Safari", kind: .app,
                 path: "/Applications/Safari.app", sourceFolder: "/Applications",
                 entryType: .appBundle, version: "18.2", sizeBytes: 320_000_000),

@@ -326,6 +326,61 @@ func applicationsClassification() {
     #expect(!known.contains("/System/Library/CoreServices/Applications"))
 }
 
+@Test("Swift packages: roots at depth 1–2, DerivedData checkouts, git version, manifest deps")
+func swiftPackageEnumeration() throws {
+    let fx = Fixture()
+    defer { fx.cleanup() }
+    let manifestA = """
+    // swift-tools-version: 6.0
+    import PackageDescription
+    let package = Package(name: "pkgA", dependencies: [
+        .package(url: "https://github.com/apple/swift-argument-parser", from: "1.0.0"),
+        .package(name: "LocalKit", path: "../LocalKit"),
+        .package(url: "https://github.com/apple/swift-argument-parser.git", from: "1.0.0"),
+    ])
+    """
+    fx.write("Developer/pkgA/Package.swift", manifestA)
+    fx.write("Developer/pkgA/extra.txt", "0123456789")
+    fx.write("Developer/group/pkgB/Package.swift", "// swift-tools-version: 6.0\n")
+    fx.write("Developer/group/sub/pkgC/Package.swift", "// deep\n")
+    fx.write("Developer/pkgA/Examples/inner/Package.swift", "// nested in a package\n")
+    fx.write("Library/Developer/Xcode/DerivedData/Proj-x/SourcePackages/checkouts/depPkg/Package.swift", "// dep\n")
+
+    // pkgA is a tiny tagged git repo: version must be the tag.
+    let git = "/usr/bin/git"
+    func runGit(_ dir: URL, _ args: [String]) {
+        let p = Process()
+        p.executableURL = URL(filePath: git)
+        p.arguments = ["-C", dir.path] + args
+        p.standardOutput = Pipe(); p.standardError = Pipe()
+        try! p.run(); p.waitUntilExit()
+    }
+    let pkgA = fx.url("Developer/pkgA")
+    runGit(pkgA, ["init", "-q"])
+    runGit(pkgA, ["config", "user.email", "t@example.com"])
+    runGit(pkgA, ["config", "user.name", "T"])
+    runGit(pkgA, ["add", "."])
+    runGit(pkgA, ["commit", "-qm", "init"])
+    runGit(pkgA, ["tag", "v1.2.3"])
+
+    let result = FolderScanner(folders: [
+        ScanFolder(url: fx.url("Developer"), isPackageRoot: true),
+        ScanFolder(url: fx.url("Library/Developer/Xcode/DerivedData"), isDerivedData: true),
+    ]).scan()
+    let byName = Dictionary(uniqueKeysWithValues: result.apps.map { ($0.name, $0) })
+
+    #expect(Set(byName.keys) == ["pkgA", "pkgB", "depPkg"])
+    #expect(byName["pkgA"]?.kind == .swiftPackage)
+    #expect(byName["pkgA"]?.entryType == .packageFolder)
+    #expect(byName["pkgA"]?.version == "v1.2.3")
+    #expect(byName["pkgA"]?.isGitRepo == true)
+    #expect(byName["pkgA"]?.dependencies.map(\.name) == ["LocalKit", "swift-argument-parser"])
+    #expect(byName["pkgB"]?.version == "—")
+    #expect(byName["pkgB"]?.isGitRepo == false)
+    #expect(byName["depPkg"]?.sourceFolder.hasSuffix("checkouts") == true)
+    #expect(SwiftPackageManifest.dependencies(in: manifestA) == ["LocalKit", "swift-argument-parser"])
+}
+
 @Test("Known folders include fnm installs, exclude Apple system folders, skip missing ones")
 func knownFolders() {
     let fx = Fixture()
