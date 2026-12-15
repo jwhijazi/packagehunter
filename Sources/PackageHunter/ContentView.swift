@@ -22,6 +22,7 @@ struct ContentView: View {
             SelfTest.runIfRequested(model: model)
             Snapshot.runIfRequested(model: model, openSettings: openSettings)
             model.refreshCoreMarking()
+            model.refreshSummaries()
             model.refreshHealth()
             model.scanOnLaunchIfNeeded()
         }

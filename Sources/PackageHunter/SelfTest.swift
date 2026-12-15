@@ -352,6 +352,30 @@ enum SelfTest {
             pasteboard.clearContents()
             if let savedPasteboard { pasteboard.setString(savedPasteboard, forType: .string) }
 
+            // A stored npm row from before summaries existed: refresh
+            // must fill it from the on-disk manifest, no rescan.
+            let npmfixRoot = FileManager.default.temporaryDirectory
+                .appending(path: "ph-npmfix-\(UUID().uuidString)", directoryHint: .isDirectory)
+            let npmfixPkg = npmfixRoot.appending(path: "lib/node_modules/npmfix")
+            let npmfixBin = npmfixRoot.appending(path: "bin/npmfix")
+            try? FileManager.default.createDirectory(at: npmfixPkg, withIntermediateDirectories: true)
+            try? FileManager.default.createDirectory(at: npmfixBin.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try? Data(#"{"name":"npmfix","version":"1.0.0","description":"Fixture npm summary."}"#.utf8)
+                .write(to: npmfixPkg.appending(path: "package.json"))
+            try? Data("x".utf8).write(to: npmfixPkg.appending(path: "cli.js"))
+            model.insertScanned(ScannedApp(name: "npmfix", kind: .npm, path: npmfixBin.path,
+                                            sourceFolder: npmfixBin.deletingLastPathComponent().path,
+                                            entryType: .symlink,
+                                            symlinkTarget: npmfixPkg.appending(path: "cli.js").path))
+            model.refreshSummaries()
+            check("refresh fills summaries on stored npm rows",
+                  apps().first { $0.name == "npmfix" }?.summary == "Fixture npm summary.")
+            if let npmfix = apps().first(where: { $0.name == "npmfix" }) {
+                context.delete(npmfix)
+                try? context.save()
+            }
+            try? FileManager.default.removeItem(at: npmfixRoot)
+
             let foundByName = try? AgentCommands.findPackage("beta", in: model)
             let foundByID = foundByName.flatMap { try? AgentCommands.findPackage($0.agentID8, in: model) }
             check("the CLI finds a package by name and by id",

@@ -304,7 +304,7 @@ public struct FolderScanner: Sendable {
             isCore: CoreClassifier.isCore(name: name, kind: .swiftPackage,
                                           sourceFolder: dir.deletingLastPathComponent().path, symlinkTarget: ""),
             isGitRepo: isGit,
-            summary: readmeSummary(in: dir)
+            summary: Self.readmeSummary(in: dir)
         )
     }
 
@@ -538,7 +538,7 @@ public struct FolderScanner: Sendable {
     /// Summary not from the manifest: the package README's first
     /// meaningful paragraph (npm fallback and Swift packages), or a
     /// script's leading header comments.
-    private func readmeSummary(in dir: URL) -> String {
+    public static func readmeSummary(in dir: URL) -> String {
         for name in ["README.md", "readme.md", "README.markdown", "README"] {
             let url = dir.appending(path: name)
             if let text = try? String(contentsOf: url, encoding: .utf8) {
@@ -549,7 +549,7 @@ public struct FolderScanner: Sendable {
         return ""
     }
 
-    private func scriptSummary(at url: URL) -> String {
+    public static func scriptSummary(at url: URL) -> String {
         guard let handle = try? FileHandle(forReadingFrom: url) else { return "" }
         defer { try? handle.close() }
         guard let data = try? handle.read(upToCount: 4096), !data.isEmpty else { return "" }
@@ -561,13 +561,23 @@ public struct FolderScanner: Sendable {
         if !summary.isEmpty { return summary }
         switch kind {
         case .npm:
-            if let packageFolder { return readmeSummary(in: packageFolder) }
+            if let packageFolder { return Self.readmeSummary(in: packageFolder) }
         case .shell where entryType == .script:
-            return scriptSummary(at: entry)
+            return Self.scriptSummary(at: entry)
         default:
             break
         }
         return ""
+    }
+
+    /// The `description` field of a package's manifest, if any.
+    public static func npmDescription(packageFolder: URL) -> String {
+        let url = packageFolder.appending(path: "package.json")
+        guard let data = try? Data(contentsOf: url),
+              let object = try? JSONSerialization.jsonObject(with: data),
+              let dictionary = object as? [String: Any],
+              let description = dictionary["description"] as? String else { return "" }
+        return description.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
     struct Manifest: Decodable {

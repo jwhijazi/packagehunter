@@ -2,6 +2,19 @@
 
 Symptom, cause, fix — and the rule to carry forward.
 
+## Summaries missing on npm/Swift packages (2026-12-15, S-041 follow-up)
+
+- Symptom: Homebrew apps showed summaries; npm and Swift packages
+  never did, even in rows scanned after the feature shipped.
+- Cause: summaries were computed only during a scan, and every row
+  in an existing store predated the field — refreshCoreMarking and
+  the lazy brew fetch masked it, since brew fills on selection.
+- Fix: `refreshSummaries()` recomputes empty summaries from stored
+  fields on launch (manifest description / README / script header),
+  the same pattern as Core marking.
+- Rule: any field the scanner computes must also be refreshable
+  from stored fields, or existing installs silently stay empty.
+
 ## Quick-search panel empty, then stale query (2026-12-15, M11)
 
 - Symptom: panel opened but showed "No results" for `uuid`; after

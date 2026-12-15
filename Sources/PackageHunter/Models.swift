@@ -551,6 +551,40 @@ final class AppModel {
         Task { @MainActor in await self.fetchBrewSummary(app) }
     }
 
+    /// Fill in summaries for rows stored before summaries existed
+    /// (or refreshed from disk), recomputed from stored fields the
+    /// same way the scanner computes them — no rescan needed.
+    func refreshSummaries() {
+        let context = container.mainContext
+        let apps = (try? context.fetch(FetchDescriptor<DiscoveredApp>())) ?? []
+        var changed = false
+        for app in apps where app.summary.isEmpty {
+            let computed: String
+            switch app.appKind {
+            case .npm:
+                let target = app.symlinkTarget.isEmpty ? app.path : app.symlinkTarget
+                if let folder = ManagerCommands.packageFolder(forPath: target) {
+                    let folderURL = URL(filePath: folder)
+                    let description = FolderScanner.npmDescription(packageFolder: folderURL)
+                    computed = description.isEmpty ? FolderScanner.readmeSummary(in: folderURL) : description
+                } else {
+                    computed = ""
+                }
+            case .swiftPackage:
+                computed = FolderScanner.readmeSummary(in: URL(filePath: app.path))
+            case .shell where app.entryKind == .script:
+                computed = FolderScanner.scriptSummary(at: URL(filePath: app.path))
+            default:
+                computed = ""
+            }
+            if !computed.isEmpty {
+                app.summary = computed
+                changed = true
+            }
+        }
+        if changed { try? context.save() }
+    }
+
     func insertScanned(_ scanned: ScannedApp) {
         container.mainContext.insert(DiscoveredApp(scanned: scanned))
         try? container.mainContext.save()
