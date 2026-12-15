@@ -36,6 +36,10 @@ struct PackageHunterApp: App {
                 Button("Quick Search") { model.quickSearchToggle?() }
                 Button("Scan Now") { model.scanNow() }
                     .keyboardShortcut("r", modifiers: [.command])
+                Button(model.listViewMode == .list ? "Show as Table" : "Show as List") {
+                    model.toggleListViewMode()
+                }
+                .keyboardShortcut("t", modifiers: [.control, .command])
             }
         }
 

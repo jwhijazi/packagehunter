@@ -121,13 +121,18 @@ public enum ManagerCommands {
             let cellarPath = (chosen?["sbom"] as? String).map {
                 URL(filePath: $0).deletingLastPathComponent().path
             } ?? ""
+            let outdated = formula["outdated"] as? Bool ?? false
             packages.append(BrewInstalledPackage(
                 name: name, isCask: false,
                 version: (chosen?["version"] as? String) ?? linked ?? stable ?? "—",
                 summary: (formula["desc"] as? String) ?? "",
                 homepage: (formula["homepage"] as? String) ?? "",
                 dependencies: chosen.map(runtimeDependencies(of:)) ?? [],
-                cellarPath: cellarPath))
+                cellarPath: cellarPath,
+                outdated: outdated,
+                latestVersion: outdated ? (stable ?? "") : "",
+                pinned: formula["pinned"] as? Bool ?? false,
+                installedOnRequest: chosen?["installed_on_request"] as? Bool ?? true))
         }
         for cask in casks {
             guard let token = cask["token"] as? String, !token.isEmpty else { continue }
@@ -152,29 +157,46 @@ public enum ManagerCommands {
                 artifactPaths += paths("app")
                 executablePaths += paths("binary")
             }
+            let outdated = cask["outdated"] as? Bool ?? false
             packages.append(BrewInstalledPackage(
                 name: token, isCask: true,
                 version: (cask["installed"] as? String) ?? (cask["version"] as? String) ?? "—",
                 summary: (cask["desc"] as? String) ?? "",
                 homepage: (cask["homepage"] as? String) ?? "",
-                artifactPaths: artifactPaths, executablePaths: executablePaths))
+                artifactPaths: artifactPaths, executablePaths: executablePaths,
+                outdated: outdated,
+                latestVersion: outdated ? (cask["version"] as? String ?? "") : "",
+                pinned: cask["pinned"] as? Bool ?? false,
+                installedOnRequest: true))
         }
         return packages
     }
 
-    /// The first package's `desc`, `homepage`, and runtime
-    /// dependencies from a `brew info --json=v2` document (S-041
-    /// summary, S-042 link, S-043 dependencies). Cask documents
-    /// (from `--cask`) are read from `casks` instead of `formulae`.
-    public static func parseBrewInfo(_ data: Data) -> (desc: String?, homepage: String?, dependencies: [DependencyNode]) {
+    /// The first package's `desc`, `homepage`, runtime
+    /// dependencies, and status (outdated/pinned/on-request, S-044)
+    /// from a `brew info --json=v2` document (S-041 summary, S-042
+    /// link, S-043 dependencies). Cask documents (from `--cask`)
+    /// are read from `casks` instead of `formulae`.
+    public static func parseBrewInfo(_ data: Data) -> (desc: String?, homepage: String?, dependencies: [DependencyNode],
+                                                       outdated: Bool, latestVersion: String, pinned: Bool,
+                                                       installedOnRequest: Bool?) {
         struct Document: Decodable {
             struct Entry: Decodable {
                 var desc: String?
                 var homepage: String?
+                var outdated: Bool?
+                var pinned: Bool?
+                var version: String?
+                var versions: Versions?
                 var installed: [Installed]?
+                struct Versions: Decodable { var stable: String? }
                 struct Installed: Decodable {
                     var runtimeDependencies: [Dep]?
-                    enum CodingKeys: String, CodingKey { case runtimeDependencies = "runtime_dependencies" }
+                    var installedOnRequest: Bool?
+                    enum CodingKeys: String, CodingKey {
+                        case runtimeDependencies = "runtime_dependencies"
+                        case installedOnRequest = "installed_on_request"
+                    }
                     struct Dep: Decodable { var full_name: String?; var version: String? }
                 }
             }
@@ -190,14 +212,17 @@ public enum ManagerCommands {
             }
         }
         guard let document = try? JSONDecoder().decode(Document.self, from: data),
-              let first = (document.formulae.first ?? document.casks.first) else { return (nil, nil, []) }
+              let first = (document.formulae.first ?? document.casks.first) else { return (nil, nil, [], false, "", false, nil) }
         let desc = first.desc?.trimmingCharacters(in: .whitespacesAndNewlines)
         let deps = (first.installed?.first?.runtimeDependencies ?? []).map { dep in
             let raw = dep.full_name ?? ""
             let name = raw.split(separator: "/").last.map(String.init) ?? raw
             return DependencyNode(name: name, version: dep.version ?? "—", installed: true)
         }
-        return (desc?.isEmpty == false ? desc : nil, first.homepage, deps)
+        let outdated = first.outdated ?? false
+        let latest = outdated ? (first.versions?.stable ?? first.version ?? "") : ""
+        return (desc?.isEmpty == false ? desc : nil, first.homepage, deps,
+                outdated, latest, first.pinned ?? false, first.installed?.first?.installedOnRequest)
     }
 
     public static func parseBrewInfoDescription(_ data: Data) -> String? {

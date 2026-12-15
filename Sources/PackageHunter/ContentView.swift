@@ -1,3 +1,4 @@
+import AppKit
 import PackageHunterKit
 import SwiftData
 import SwiftUI
@@ -5,6 +6,7 @@ import SwiftUI
 struct ContentView: View {
     @Environment(AppModel.self) private var model
     @Environment(\.openSettings) private var openSettings
+    @Query(sort: \DiscoveredApp.name) private var apps: [DiscoveredApp]
 
     var body: some View {
         NavigationSplitView {
@@ -32,8 +34,16 @@ struct ContentView: View {
     private var sidebar: some View {
         @Bindable var model = model
         return List(SidebarItem.allCases, selection: $model.sidebar) { page in
-            Label(page.title, systemImage: page.symbol)
-                .tag(page)
+            HStack(spacing: Space.sm) {
+                Label(page.title, systemImage: page.symbol)
+                Spacer(minLength: Space.sm)
+                Text("\(model.pageCount(page, among: apps))")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .monospacedDigit()
+            }
+            .tag(page)
+            .accessibilityLabel("\(page.title), \(model.pageCount(page, among: apps)) apps")
         }
         .navigationSplitViewColumnWidth(min: 180, ideal: 212)
     }
@@ -46,9 +56,27 @@ struct AppList: View {
     // APP_SEARCH pre-fills the field so snapshots can show a search
     // in flight (tools/snap.sh never types).
     @State private var searchText = ProcessInfo.processInfo.environment["APP_SEARCH"] ?? ""
+    /// The Table view's own column sort (S-044), seeded from the
+    /// stored sort order on first appearance.
+    @State private var tableSortOrder: [KeyPathComparator<DiscoveredApp>] =
+        [KeyPathComparator(\.name, order: .forward)]
+    @State private var didSyncTableSort = false
 
     private var visible: [DiscoveredApp] {
         model.visibleApps(from: apps, page: page, searchText: searchText)
+    }
+
+    /// List title with its row count: "Homebrew · 49" (S-044).
+    private var listTitle: String {
+        "\(page.title) · \(model.pageCount(page, among: apps))"
+    }
+
+    /// The Kind label/column shows only where rows of mixed kinds
+    /// appear side by side (S-044); Kind pages already say it.
+    private var showsKind: Bool { page == .all || page == .favorites }
+
+    private var tableApps: [DiscoveredApp] {
+        visible.sorted(using: tableSortOrder)
     }
 
     private var pending: [DiscoveredApp] {
@@ -96,15 +124,19 @@ struct AppList: View {
     /// normal list and the health findings.
     @ViewBuilder
     private func appRow(_ app: DiscoveredApp) -> some View {
-        AppRow(app: app)
+        AppRow(app: app, page: page)
             .tag(app.uuid)
-            .contextMenu {
-                Button("Reveal in Finder") { model.revealInFinder(app) }
-                Button("Copy Path") { model.copyPath(app) }
-                Button(app.isStarred ? "Remove from Favorites" : "Add to Favorites") {
-                    model.toggleFavorite(app)
-                }
-            }
+            .listRowInsets(EdgeInsets(top: Space.xs, leading: Space.sm, bottom: Space.xs, trailing: Space.sm))
+            .contextMenu { rowContextMenu(app) }
+    }
+
+    @ViewBuilder
+    private func rowContextMenu(_ app: DiscoveredApp) -> some View {
+        Button("Reveal in Finder") { model.revealInFinder(app) }
+        Button("Copy Path") { model.copyPath(app) }
+        Button(app.isStarred ? "Remove from Favorites" : "Add to Favorites") {
+            model.toggleFavorite(app)
+        }
     }
 
     /// A selection pruned by a page switch or a search falls back to
@@ -115,9 +147,80 @@ struct AppList: View {
         model.selection = visible.first?.uuid
     }
 
+    /// The Table alternative (S-044): same rows, sortable columns.
+    /// No Installed-date column — no source gives a trustworthy
+    /// cross-kind install date (row timestamps are scan-insert times).
+    private var tableView: some View {
+        // Table selection binds by row ID; the model selects by uuid,
+        // so convert both ways through the visible rows (S-044).
+        let tableSelection = Binding<DiscoveredApp.ID?>(
+            get: { tableApps.first { $0.uuid == model.selection }?.id },
+            set: { newID in
+                model.selection = tableApps.first { $0.id == newID }?.uuid
+            })
+        return Table(tableApps, selection: tableSelection, sortOrder: $tableSortOrder) {
+            TableColumn("Name", value: \.name) { app in
+                HStack(spacing: Space.sm) {
+                    AppIcon(app: app, size: 20)
+                    Text(app.name).lineLimit(1)
+                    if app.isStarred {
+                        Image(systemName: "star.fill")
+                            .foregroundStyle(Palette.accentText)
+                            .accessibilityLabel("Favorite")
+                    }
+                }
+                .contextMenu { rowContextMenu(app) }
+            }
+            .width(min: 120, ideal: 200)
+            if showsKind {
+                TableColumn("Kind", value: \.kind) { app in
+                    Text(app.appKind.label)
+                        .foregroundStyle(.secondary)
+                }
+                .width(min: 80, ideal: 110)
+            }
+            TableColumn("Version", value: \.version) { app in
+                if app.isOutdated {
+                    Text("\(app.version) → \(app.latestVersion)")
+                        .foregroundStyle(Palette.accentText)
+                } else {
+                    Text(app.version)
+                }
+            }
+            .width(min: 80, ideal: 120)
+            TableColumn("Size", value: \.sizeBytes) { app in
+                Text(app.sizeBytes > 0
+                    ? ByteCountFormatter.string(fromByteCount: app.sizeBytes, countStyle: .file)
+                    : "—")
+                .monospacedDigit()
+            }
+            .width(min: 60, ideal: 90)
+            TableColumn("Status", value: \.statusText) { app in
+                Text(app.statusText)
+                    .foregroundStyle(app.isOutdated ? Palette.accentText : .secondary)
+            }
+            .width(min: 80, ideal: 120)
+        }
+    }
+
+    private func syncTableSort() {
+        guard !didSyncTableSort else { return }
+        didSyncTableSort = true
+        switch model.sortOrder {
+        case .size:
+            tableSortOrder = [KeyPathComparator(\.sizeBytes, order: .reverse)]
+        case .name, .kind:
+            tableSortOrder = [KeyPathComparator(\.name, order: .forward)]
+        }
+    }
+
     var body: some View {
         @Bindable var model = model
-        return List(selection: $model.selection) {
+        return Group {
+            if page != .health && model.listViewMode == .table {
+                tableView
+            } else {
+            List(selection: $model.selection) {
             if page != .health, let folder = model.sourceFolderFilter {
                 HStack(spacing: Space.sm) {
                     Image(systemName: "folder")
@@ -193,8 +296,11 @@ struct AppList: View {
             }
             ForEach(visible) { appRow($0) }
             }
+            }
+            }
         }
         .searchable(text: $searchText, prompt: "Search")
+        .onAppear { syncTableSort() }
         .onChange(of: page) { _, _ in pruneSelection() }
         .onChange(of: searchText) { _, _ in pruneSelection() }
         .confirmationDialog(pendingTitle, isPresented: $model.updateAllConfirmation, titleVisibility: .visible) {
@@ -261,8 +367,17 @@ struct AppList: View {
             }
         }
         .gridArea("apps")
-        .navigationTitle(page.title)
+        .navigationTitle(listTitle)
         .toolbar {
+            ToolbarItem {
+                Button { model.toggleListViewMode() } label: {
+                    Image(systemName: model.listViewMode == .list ? "tablecells" : "list.bullet")
+                }
+                .disabled(page == .health)
+                .help(page == .health ? "Health always shows as a list"
+                      : (model.listViewMode == .list ? "Show as Table" : "Show as List"))
+                .accessibilityLabel(model.listViewMode == .list ? "Show as Table" : "Show as List")
+            }
             ToolbarItem {
                 Menu {
                     ForEach(SortOrder.allCases) { order in
@@ -303,44 +418,138 @@ struct AppList: View {
     }
 }
 
-struct AppRow: View {
+/// The row's leading icon (S-044): a bundle's real icon, else the
+/// Kind's symbol in a fixed tile so rows scan by shape and color.
+struct AppIcon: View {
+    let app: DiscoveredApp
+    var size: CGFloat = 28
+
+    var body: some View {
+        if app.entryKind == .appBundle {
+            Image(nsImage: NSWorkspace.shared.icon(forFile: app.path))
+                .resizable()
+                .interpolation(.high)
+                .frame(width: size, height: size)
+        } else {
+            Image(systemName: app.symbol)
+                .font(.system(size: size * 0.55))
+                .foregroundStyle(Palette.accentText)
+                .frame(width: size, height: size)
+                .background(Color.secondary.opacity(0.12),
+                            in: RoundedRectangle(cornerRadius: Radius.sm, style: .continuous))
+        }
+    }
+}
+
+/// The favorite star, visible only on hover or when favorited
+/// (S-044) — the detail pane and context menu always offer it.
+struct FavoriteStarButton: View {
     @Environment(AppModel.self) private var model
     let app: DiscoveredApp
+    @State private var hovering = false
+
+    var body: some View {
+        Button { model.toggleFavorite(app) } label: {
+            Image(systemName: app.isStarred ? "star.fill" : "star")
+                .frame(width: Space.xl, height: Space.xl)
+        }
+        .buttonStyle(.borderless)
+        .foregroundStyle(Palette.accentText)
+        .opacity(app.isStarred || hovering ? 1 : 0)
+        .disabled(!(app.isStarred || hovering))
+        .onHover { hovering = $0 }
+        .help(app.isStarred ? "Remove from Favorites" : "Add to Favorites")
+        .accessibilityLabel(app.isStarred ? "Remove from Favorites" : "Add to Favorites")
+        .accessibilityHidden(!(app.isStarred || hovering))
+    }
+}
+
+struct AppRow: View {
+    let app: DiscoveredApp
+    let page: SidebarItem
+
+    /// The Kind word appears only on mixed pages (S-044) — on a Kind
+    /// page it would repeat the page title on every row.
+    private var showsKind: Bool { page == .all || page == .favorites }
 
     var body: some View {
         HStack(spacing: Space.sm) {
-            Image(systemName: app.symbol)
-                .foregroundStyle(Palette.accentText)
+            AppIcon(app: app)
             VStack(alignment: .leading, spacing: Space.xs) {
                 Text(app.name)
-                HStack(spacing: Space.xs) {
-                    Text(app.appKind.label)
-                    if app.isCore {
-                        Text("·")
-                        Label("Core", systemImage: "shield.fill")
-                            .foregroundStyle(Palette.accentText)
-                            .fontWeight(.semibold)
-                    }
-                    if app.updateAvailable {
-                        Text("·")
-                        Text("Update Available")
-                            .foregroundStyle(Palette.accentText)
-                            .fontWeight(.semibold)
-                    }
-                }
-                .font(.caption)
-                .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                caption
             }
-            .accessibilityLabel("\(app.name), \(app.appKind.label)\(app.isCore ? ", Core app" : "")\(app.updateAvailable ? ", Update Available" : "")")
+            .accessibilityLabel(accessibilityText)
             Spacer(minLength: Space.sm)
-            Button { model.toggleFavorite(app) } label: {
-                Image(systemName: app.isStarred ? "star.fill" : "star")
-            }
-            .buttonStyle(.borderless)
-            .foregroundStyle(Palette.accentText)
-            .help(app.isStarred ? "Remove from Favorites" : "Add to Favorites")
-            .accessibilityLabel(app.isStarred ? "Remove from Favorites" : "Add to Favorites")
+            FavoriteStarButton(app: app)
         }
+    }
+
+    /// Version (or "installed → latest" when outdated), the one-line
+    /// summary, then status badges — pinned, dependency-installed,
+    /// Core — each as text, never color alone (S-044).
+    @ViewBuilder
+    private var caption: some View {
+        let showPinned = app.appKind == .brew && app.isPinned
+        let showDependency = app.appKind == .brew && app.brewDepsFetched && !app.installedOnRequest
+        if showsKind || app.version != "—" || !app.summary.isEmpty || showPinned || showDependency || app.isCore {
+            HStack(spacing: Space.xs) {
+                if showsKind {
+                    Text(app.appKind.label)
+                        .lineLimit(1)
+                        .layoutPriority(1)
+                }
+                if app.isOutdated {
+                    Text("\(app.version) → \(app.latestVersion)")
+                        .lineLimit(1)
+                        .foregroundStyle(Palette.accentText)
+                        .fontWeight(.semibold)
+                        .layoutPriority(1)
+                } else if app.version != "—" {
+                    Text(app.version)
+                        .lineLimit(1)
+                        .layoutPriority(1)
+                }
+                if !app.summary.isEmpty {
+                    Text(app.summary)
+                        .lineLimit(1)
+                }
+                if showPinned {
+                    Label("Pinned", systemImage: "pin.fill")
+                        .lineLimit(1)
+                        .layoutPriority(1)
+                }
+                if showDependency {
+                    Text("Dependency")
+                        .lineLimit(1)
+                        .layoutPriority(1)
+                }
+                if app.isCore {
+                    // Icon only in rows — the detail pane carries the
+                    // Core explanation; the word would crowd out the
+                    // summary on badge-heavy rows (S-044).
+                    Image(systemName: "shield.fill")
+                        .foregroundStyle(Palette.accentText)
+                        .help("Core app")
+                }
+            }
+            .font(.caption)
+            .foregroundStyle(.secondary)
+        }
+    }
+
+    private var accessibilityText: String {
+        var parts = [app.name, app.appKind.label]
+        if app.isOutdated {
+            parts.append("update available, \(app.version) to \(app.latestVersion)")
+        } else if app.version != "—" {
+            parts.append("version \(app.version)")
+        }
+        if app.isCore { parts.append("Core app") }
+        if app.isPinned { parts.append("pinned") }
+        if !app.summary.isEmpty { parts.append(app.summary) }
+        return parts.joined(separator: ", ")
     }
 }
 

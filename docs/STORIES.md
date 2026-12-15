@@ -1052,6 +1052,56 @@ UX:
 - Access: executables list is one text block in VoiceOver order;
   rows keep name + Kind labels
 
+## M15 — Quieter, denser lists
+
+### S-044 List rows show version, summary, and status — not the page's own name
+As the user, I scan a page of 49 Homebrew packages at a glance: real
+bundle icons, versions, one-line descriptions, and status (outdated,
+pinned, dependency) instead of the same "Homebrew" subtitle and a
+star on every row, with counts telling me how much is on each page.
+Screens: brew-light.png, all-light.png, apps-light.png (bundle icons)
+Depends: S-010, S-018, S-043
+Acceptance:
+- [unit] `brew info --installed` parses outdated (+ stable version),
+  pinned, and installed-on-request per package; a scanned brew row
+  carries them, and `isOutdated` is true exactly when a newer latest
+  version is known (brew textual, npm semver).
+- [self] Page counts equal the visible rows per page (All Apps
+  excludes bundles/Swift Packages/cask bundles; Apps includes cask
+  bundles; Homebrew includes casks); choosing a brew row page keeps
+  counts matching `visibleApps`.
+- [snap] On Kind pages the row subtitle is version (or
+  "installed → latest" when outdated) plus the one-line summary —
+  no repeated Kind word; All Apps and Favorites keep the Kind label.
+  Pinned and dependency-installed badges appear only when true
+  (dependency only once brew has been asked); Core and outdated
+  labels stay. The star shows only on hover or when favorited.
+  Sidebar rows and the list title carry counts ("Homebrew · 49").
+- [snap] App rows show the real bundle icon
+  (`NSWorkspace.shared.icon(forFile:)`); other kinds show their
+  symbol in a fixed tile. Row insets tighten toward Finder density.
+- [manual] A Table view toggle (toolbar + View menu, ⌃⌘T) lists the
+  same rows with sortable Name, Version, Size, and Status columns
+  (Kind column on All Apps/Favorites); selection and the detail
+  pane behave as in List view. No Installed-date column: no source
+  gives a trustworthy cross-kind install date (row timestamps are
+  scan-insert times).
+Status: done
+
+UX:
+- Flow: open a page -> counts orient -> scan rows by icon, version,
+  summary, status -> hover reveals the star -> optional Table for
+  sorting by size/version -> select -> detail pane as before
+- Surface: sidebar rows + list rows (S-010's pages); toolbar toggle
+  for List/Table (persisted like the sort order)
+- States: outdated = accent "old → new"; pinned/dependency = small
+  secondary labels with icons, text never color alone; no summary =
+  version only; no version/summary on a Kind page = name only
+- Words: "Pinned", "Dependency", counts as "<Page> · <n>"
+- Access: VoiceOver reads name, Kind, version, status, and summary
+  whether or not the star is visible; the favorite action remains
+  in the detail pane and row context menu
+
 ## Later
 - S-040 Open-source release: final name and bundle ID, notarized DMG,
   README with screenshots. Preceded by a full `mac-design` audit pass

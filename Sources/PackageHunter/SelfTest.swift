@@ -332,6 +332,24 @@ enum SelfTest {
                 try? context.save()
             }
 
+            // Page counts and brew status (S-044).
+            model.insertScanned(ScannedApp(name: "gh", kind: .brew, path: "/opt/homebrew/Cellar/gh/2.0",
+                                            sourceFolder: "/opt/homebrew/bin", entryType: .packageFolder,
+                                            version: "2.0", formula: "gh",
+                                            brewDepsFetched: true, latestVersion: "2.1",
+                                            installedOnRequest: false))
+            if let ghApp = apps().first(where: { $0.formula == "gh" }) {
+                check("brew outdated reads installed to latest without semver",
+                      ghApp.isOutdated && ghApp.statusText == "2.0 → 2.1")
+                check("page counts equal the rows each page shows",
+                      model.pageCount(.brew, among: apps()) == 1
+                        && model.pageCount(.all, among: apps()) == apps().filter { model.isOnPage($0, page: .all) }.count
+                        && model.pageCount(.apps, among: apps()) == 0
+                        && model.pageCount(.favorites, among: apps()) == apps().filter(\.isStarred).count)
+                context.delete(ghApp)
+                try? context.save()
+            }
+
             model.insertScanned(ScannedApp(name: "deadlink", kind: .shell, path: "/tmp/ph-self/bin/deadlink",
                                             sourceFolder: "/tmp/ph-self/bin", entryType: .symlink,
                                             symlinkTarget: "/tmp/ph-self/bin/missing-target"))

@@ -88,7 +88,7 @@ func brewCommands() {
 
 @Test("brew info --installed parses to packages: formulae, deps, cask artifacts (S-043)")
 func brewInstalledParsing() {
-    let json = #"{"formulae":[{"name":"ada-url","desc":"URL parser","homepage":"https://ada-url.com","versions":{"stable":"4.1.1"},"linked_keg":"4.1.1_1","installed":[{"version":"4.1.1_1","sbom":"/opt/homebrew/Cellar/ada-url/4.1.1_1/sbom.spdx.json","runtime_dependencies":[{"full_name":"fmt","version":"12.2.1"}]}]}],"casks":[{"token":"alt-tab","desc":"AltTab","homepage":"https://alt-tab.app","version":"11.11.0","installed":"11.11.0","artifacts":[{"app":["AltTab.app"],"target":"/Applications/AltTab.app"},{"binary":["/opt/homebrew/bin/alttab"]}]}]}"#
+    let json = #"{"formulae":[{"name":"ada-url","desc":"URL parser","homepage":"https://ada-url.com","versions":{"stable":"4.2.0"},"linked_keg":"4.1.1_1","outdated":true,"pinned":true,"installed":[{"version":"4.1.1_1","installed_on_request":false,"sbom":"/opt/homebrew/Cellar/ada-url/4.1.1_1/sbom.spdx.json","runtime_dependencies":[{"full_name":"fmt","version":"12.2.1"}]}]}],"casks":[{"token":"alt-tab","desc":"AltTab","homepage":"https://alt-tab.app","version":"11.11.0","installed":"11.10.0","outdated":true,"artifacts":[{"app":["AltTab.app"],"target":"/Applications/AltTab.app"},{"binary":["/opt/homebrew/bin/alttab"]}]}]}"#
     let packages = ManagerCommands.parseBrewInstalled(Data(json.utf8))
     #expect(packages.count == 2)
     #expect(packages[0].name == "ada-url")
@@ -96,10 +96,19 @@ func brewInstalledParsing() {
     #expect(packages[0].version == "4.1.1_1")
     #expect(packages[0].cellarPath == "/opt/homebrew/Cellar/ada-url/4.1.1_1")
     #expect(packages[0].dependencies.map(\.name) == ["fmt"])
+    // Status (S-044): outdated carries the stable latest; pinned and
+    // installed-on-request come straight from brew's flags.
+    #expect(packages[0].outdated == true)
+    #expect(packages[0].latestVersion == "4.2.0")
+    #expect(packages[0].pinned == true)
+    #expect(packages[0].installedOnRequest == false)
     #expect(packages[1].name == "alt-tab")
     #expect(packages[1].isCask == true)
     #expect(packages[1].artifactPaths == ["/Applications/AltTab.app"])
     #expect(packages[1].executablePaths == ["/opt/homebrew/bin/alttab"])
+    #expect(packages[1].latestVersion == "11.11.0")
+    #expect(packages[1].pinned == false)
+    #expect(packages[1].installedOnRequest == true)
     #expect(ManagerCommands.parseBrewInstalled(Data("{}".utf8)).isEmpty)
     #expect(ManagerCommands.parseBrewInstalled(Data("junk".utf8)).isEmpty)
 }

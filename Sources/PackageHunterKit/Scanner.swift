@@ -87,13 +87,21 @@ public struct ScannedApp: Codable, Sendable, Equatable {
     /// True when dependencies came from brew itself, so an empty tree
     /// means "genuinely none" rather than "never asked" (S-043).
     public var brewDepsFetched: Bool
+    /// Newest known version when brew reports this package outdated
+    /// (S-044); empty otherwise. npm checks fill the stored copy.
+    public var latestVersion: String
+    /// `brew pin`ned (S-044).
+    public var isPinned: Bool
+    /// Installed on request vs as a dependency (S-044, brew only).
+    public var installedOnRequest: Bool
 
     public init(name: String, kind: AppKind, path: String, sourceFolder: String,
                 entryType: EntryType, symlinkTarget: String = "", version: String = "—",
                 sizeBytes: Int64 = 0, dependencies: [DependencyNode] = [],
                 runtimeRequirement: String = "", isCore: Bool = false, formula: String = "",
                 isGitRepo: Bool = false, isStarred: Bool = false, summary: String = "", homepage: String = "",
-                executablePaths: [String] = [], isCask: Bool = false, brewDepsFetched: Bool = false) {
+                executablePaths: [String] = [], isCask: Bool = false, brewDepsFetched: Bool = false,
+                latestVersion: String = "", isPinned: Bool = false, installedOnRequest: Bool = true) {
         self.name = name
         self.kind = kind
         self.path = path
@@ -113,6 +121,9 @@ public struct ScannedApp: Codable, Sendable, Equatable {
         self.executablePaths = executablePaths
         self.isCask = isCask
         self.brewDepsFetched = brewDepsFetched
+        self.latestVersion = latestVersion
+        self.isPinned = isPinned
+        self.installedOnRequest = installedOnRequest
     }
 }
 
@@ -333,6 +344,9 @@ public struct FolderScanner: Sendable {
                 if package.version != "—" { apps[index].version = package.version }
                 apps[index].dependencies = package.dependencies
                 apps[index].brewDepsFetched = true
+                apps[index].latestVersion = package.latestVersion
+                apps[index].isPinned = package.pinned
+                apps[index].installedOnRequest = package.installedOnRequest
                 continue
             }
             let path = package.cellarPath.isEmpty ? "\(prefix)/Cellar/\(package.name)" : package.cellarPath
@@ -347,7 +361,8 @@ public struct FolderScanner: Sendable {
                 isCore: CoreClassifier.isCore(name: package.name, kind: .brew,
                                               sourceFolder: sourceFolder, symlinkTarget: ""),
                 formula: package.name, summary: package.summary, homepage: package.homepage,
-                brewDepsFetched: true))
+                brewDepsFetched: true, latestVersion: package.latestVersion,
+                isPinned: package.pinned, installedOnRequest: package.installedOnRequest))
         }
 
         for package in brewPackages where package.isCask {
@@ -375,6 +390,9 @@ public struct FolderScanner: Sendable {
                 if package.version != "—" { apps[index].version = package.version }
                 apps[index].executablePaths = Array(Set(apps[index].executablePaths + executables)).sorted()
                 apps[index].brewDepsFetched = true
+                apps[index].latestVersion = package.latestVersion
+                apps[index].isPinned = package.pinned
+                apps[index].installedOnRequest = package.installedOnRequest
                 continue
             }
             guard seenPaths.insert(path).inserted else { continue }
@@ -387,7 +405,9 @@ public struct FolderScanner: Sendable {
                 isCore: CoreClassifier.isCore(name: package.name, kind: .brew,
                                               sourceFolder: sourceFolder, symlinkTarget: ""),
                 formula: package.name, summary: package.summary, homepage: package.homepage,
-                executablePaths: executables, isCask: true, brewDepsFetched: true))
+                executablePaths: executables, isCask: true, brewDepsFetched: true,
+                latestVersion: package.latestVersion, isPinned: package.pinned,
+                installedOnRequest: package.installedOnRequest))
         }
     }
 

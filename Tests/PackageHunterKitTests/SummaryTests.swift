@@ -130,10 +130,15 @@ func brewInfoParsing() {
     #expect(ManagerCommands.brewInfoCommand(brew: "/opt/homebrew/bin/brew", formula: "hello").arguments
         == ["info", "--json=v2", "hello"])
     // Runtime dependencies ride along (S-043), taps stripped.
-    let withDeps = #"{"formulae":[{"name":"ada-url","desc":"URL parser","installed":[{"runtime_dependencies":[{"full_name":"homebrew/core/fmt","version":"12.2.1"},{"full_name":"simdutf","version":"9.5.0"}]}]}]}"#
-    let parsedDeps = ManagerCommands.parseBrewInfo(Data(withDeps.utf8)).dependencies
-    #expect(parsedDeps.map(\.name) == ["fmt", "simdutf"])
-    #expect(parsedDeps.first?.version == "12.2.1")
+    let withDeps = #"{"formulae":[{"name":"ada-url","desc":"URL parser","versions":{"stable":"4.2.0"},"outdated":true,"pinned":true,"installed":[{"installed_on_request":false,"runtime_dependencies":[{"full_name":"homebrew/core/fmt","version":"12.2.1"},{"full_name":"simdutf","version":"9.5.0"}]}]}]}"#
+    let parsedInfo = ManagerCommands.parseBrewInfo(Data(withDeps.utf8))
+    #expect(parsedInfo.dependencies.map(\.name) == ["fmt", "simdutf"])
+    #expect(parsedInfo.dependencies.first?.version == "12.2.1")
+    // Status rides along too (S-044).
+    #expect(parsedInfo.outdated == true)
+    #expect(parsedInfo.latestVersion == "4.2.0")
+    #expect(parsedInfo.pinned == true)
+    #expect(parsedInfo.installedOnRequest == false)
     // Cask documents read from `casks` (S-043).
     let caskDoc = #"{"casks":[{"token":"alt-tab","desc":"Enable Windows-like alt-tab","homepage":"https://alt-tab.app"}]}"#
     #expect(ManagerCommands.parseBrewInfo(Data(caskDoc.utf8)).desc == "Enable Windows-like alt-tab")

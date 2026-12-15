@@ -33,11 +33,21 @@ public struct BrewInstalledPackage: Equatable, Sendable {
     /// Casks: binary artifact paths. Formulae leave this empty here —
     /// the scanner derives their executables from the bin links.
     public var executablePaths: [String]
+    /// A newer stable exists (S-044); `latestVersion` is its number.
+    public var outdated: Bool
+    public var latestVersion: String
+    /// `brew pin`ned: upgrades skip it until unpinned.
+    public var pinned: Bool
+    /// True when the user asked for it; false when it arrived as
+    /// another package's dependency.
+    public var installedOnRequest: Bool
 
     public init(name: String, isCask: Bool, version: String, summary: String = "",
                 homepage: String = "", dependencies: [DependencyNode] = [],
                 cellarPath: String = "", artifactPaths: [String] = [],
-                executablePaths: [String] = []) {
+                executablePaths: [String] = [], outdated: Bool = false,
+                latestVersion: String = "", pinned: Bool = false,
+                installedOnRequest: Bool = true) {
         self.name = name
         self.isCask = isCask
         self.version = version
@@ -47,6 +57,10 @@ public struct BrewInstalledPackage: Equatable, Sendable {
         self.cellarPath = cellarPath
         self.artifactPaths = artifactPaths
         self.executablePaths = executablePaths
+        self.outdated = outdated
+        self.latestVersion = latestVersion
+        self.pinned = pinned
+        self.installedOnRequest = installedOnRequest
     }
 }
 

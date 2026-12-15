@@ -48,6 +48,11 @@ final class DiscoveredApp {
     /// True once brew itself has been asked for this row's
     /// dependencies, so an empty tree means genuinely none (S-043).
     var brewDepsFetched: Bool = false
+    /// `brew pin`ned (S-044); false until brew says otherwise.
+    var isPinned: Bool = false
+    /// Installed on request vs as a dependency (S-044, brew only);
+    /// only meaningful once `brewDepsFetched` is true.
+    var installedOnRequest: Bool = true
     var isStarred: Bool = false
     var createdAt: Date = Date.now
     /// A stable id for links, sync, and the agent CLI.
@@ -73,6 +78,9 @@ final class DiscoveredApp {
         homepage = scanned.homepage
         isCask = scanned.isCask
         brewDepsFetched = scanned.brewDepsFetched
+        latestVersion = scanned.latestVersion
+        isPinned = scanned.isPinned
+        installedOnRequest = scanned.installedOnRequest
         if let data = try? JSONEncoder().encode(scanned.executablePaths),
            let text = String(data: data, encoding: .utf8) {
             executablePathsJSON = text
@@ -125,6 +133,24 @@ final class DiscoveredApp {
         return latest > installed
     }
 
+    /// A newer version is known: npm by semver (S-018), Homebrew by
+    /// brew's own outdated flag carried in `latestVersion` (S-044) —
+    /// brew versions like `4.1.1_1` are not semver.
+    var isOutdated: Bool {
+        if appKind == .brew {
+            return !latestVersion.isEmpty && latestVersion != version && version != "—"
+        }
+        return updateAvailable
+    }
+
+    /// One-line status for the table's Status column (S-044).
+    var statusText: String {
+        if isOutdated { return "\(version) → \(latestVersion)" }
+        if appKind == .brew, isPinned { return "Pinned" }
+        if appKind == .brew, brewDepsFetched, !installedOnRequest { return "Dependency" }
+        return ""
+    }
+
     /// The command paths this package provides, decoded from
     /// `executablePathsJSON` (S-043).
     var executablePaths: [String] {
@@ -147,7 +173,8 @@ final class DiscoveredApp {
                    sizeBytes: sizeBytes, runtimeRequirement: runtimeRequirement,
                    isCore: isCore, formula: formula, isGitRepo: isGitRepo, isStarred: isStarred,
                    summary: summary, homepage: homepage, executablePaths: executablePaths,
-                   isCask: isCask, brewDepsFetched: brewDepsFetched)
+                   isCask: isCask, brewDepsFetched: brewDepsFetched, latestVersion: latestVersion,
+                   isPinned: isPinned, installedOnRequest: installedOnRequest)
     }
 
     var isBrokenSymlink: Bool {
@@ -211,6 +238,28 @@ enum SidebarItem: String, CaseIterable, Identifiable {
         case .brew: .brew
         case .apps: .app
         case .swiftpackages: .swiftPackage
+        }
+    }
+}
+
+/// List or Table presentation of the same rows (S-044). Stored like
+/// the sort order; APP_LIST_TABLE=1 overrides it for snapshots.
+enum ListViewMode: String, CaseIterable, Identifiable {
+    case list, table
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .list: "List"
+        case .table: "Table"
+        }
+    }
+
+    var symbol: String {
+        switch self {
+        case .list: "list.bullet"
+        case .table: "tablecells"
         }
     }
 }
@@ -316,6 +365,16 @@ final class AppModel {
     var sortOrder: SortOrder = SortOrder(rawValue: ProcessInfo.processInfo.environment["APP_SORT"] ?? "") ?? SortOrder(rawValue: UserDefaults.standard.string(forKey: "sort.order") ?? "") ?? .name {
         didSet { UserDefaults.standard.set(sortOrder.rawValue, forKey: "sort.order") }
     }
+    /// List vs Table (S-044), stored like the sort order.
+    var listViewMode: ListViewMode = ProcessInfo.processInfo.environment["APP_LIST_TABLE"] == "1"
+        ? .table
+        : (ListViewMode(rawValue: UserDefaults.standard.string(forKey: "list.viewMode") ?? "") ?? .list) {
+        didSet { UserDefaults.standard.set(listViewMode.rawValue, forKey: "list.viewMode") }
+    }
+
+    func toggleListViewMode() {
+        listViewMode = listViewMode == .list ? .table : .list
+    }
     private var hasScannedThisLaunch = false
     /// Settings reopens on the last tab. Test and snapshot runs leave it alone.
     var settingsTab: SettingsTab = SettingsTab(rawValue: UserDefaults.standard.string(forKey: "settings.tab") ?? "") ?? .general {
@@ -407,7 +466,12 @@ final class AppModel {
             let app = DiscoveredApp(scanned: item)
             if let starred = starredByPath[item.path] { app.isStarred = starred }
             if let uuid = uuidByPath[item.path] { app.uuid = uuid }
-            if let latest = latestByPath[item.path], !latest.isEmpty { app.latestVersion = latest }
+            // npm latests are user-checked facts to carry over; a
+            // brew latest is brew's word at scan time (S-044), so a
+            // rescan that no longer finds it outdated must clear it.
+            if item.kind == .npm, let latest = latestByPath[item.path], !latest.isEmpty {
+                app.latestVersion = latest
+            }
             if app.summary.isEmpty, let keptSummary = summaryByPath[item.path], !keptSummary.isEmpty {
                 app.summary = keptSummary
             }
@@ -433,26 +497,40 @@ final class AppModel {
     /// The apps a page shows: the page's own filtering, then the search
     /// text (substring, case-insensitive). One funnel for the list, so
     /// pages, search, and (later) sorting and favorites agree.
-    func visibleApps(from apps: [DiscoveredApp], page: SidebarItem, searchText: String) -> [DiscoveredApp] {
-        var result = apps
-        if page == .all {
-            // GUI bundles live on their own Apps page, kept apart
-            // from the found commands (S-036) — including cask
-            // bundles, merged into one row, listed on both pages
-            // (S-043).
-            result = result.filter {
-                $0.appKind != .app && $0.appKind != .swiftPackage
-                    && !($0.isCask && $0.entryKind == .appBundle)
-            }
-        } else if page == .apps {
-            result = result.filter {
-                $0.appKind == .app || ($0.isCask && $0.entryKind == .appBundle)
-            }
-        } else if page == .favorites {
-            result = result.filter(\.isStarred)
-        } else if let kind = page.kind {
-            result = result.filter { $0.appKind == kind }
+    /// Whether an app belongs on a page — the one definition the
+    /// list, the sidebar counts, and the list title all share (S-044).
+    /// GUI bundles live on their own Apps page, kept apart from the
+    /// found commands (S-036) — including cask bundles, merged into
+    /// one row, listed on both pages (S-043).
+    func isOnPage(_ app: DiscoveredApp, page: SidebarItem) -> Bool {
+        switch page {
+        case .all:
+            return app.appKind != .app && app.appKind != .swiftPackage
+                && !(app.isCask && app.entryKind == .appBundle)
+        case .apps:
+            return app.appKind == .app || (app.isCask && app.entryKind == .appBundle)
+        case .favorites:
+            return app.isStarred
+        case .health:
+            return false
+        default:
+            return page.kind.map { app.appKind == $0 } ?? false
         }
+    }
+
+    /// The count a sidebar row and the list title show (S-044).
+    /// Health counts findings, not apps.
+    func pageCount(_ page: SidebarItem, among apps: [DiscoveredApp]) -> Int {
+        guard page != .health else {
+            return brokenLinks(among: apps).count
+                + shadowedCommands(among: apps).count
+                + unlinkedPackagePaths.count
+        }
+        return apps.filter { isOnPage($0, page: page) }.count
+    }
+
+    func visibleApps(from apps: [DiscoveredApp], page: SidebarItem, searchText: String) -> [DiscoveredApp] {
+        var result = page == .health ? apps : apps.filter { isOnPage($0, page: page) }
         if let folder = sourceFolderFilter {
             result = result.filter { $0.sourceFolder == folder }
         }
@@ -643,6 +721,9 @@ final class AppModel {
             let parsed = ManagerCommands.parseBrewInfo(Data(output.stdout.utf8))
             if let desc = parsed.desc, app.summary.isEmpty { app.summary = desc }
             if let homepage = parsed.homepage, app.homepage.isEmpty { app.homepage = homepage }
+            if parsed.outdated, !parsed.latestVersion.isEmpty { app.latestVersion = parsed.latestVersion }
+            app.isPinned = parsed.pinned
+            if let onRequest = parsed.installedOnRequest { app.installedOnRequest = onRequest }
             if !parsed.dependencies.isEmpty, app.dependencyTree.isEmpty {
                 if let data = try? JSONEncoder().encode(parsed.dependencies),
                    let text = String(data: data, encoding: .utf8) {

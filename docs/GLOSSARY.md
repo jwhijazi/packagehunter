@@ -22,6 +22,9 @@ for milestone 1; later stories add terms before they are built.
 | Formula | A Homebrew package by its Cellar name (`openssl@4`, `ada-url`) — one row per formula, however many commands it installs | Binary, link |
 | Cask | A Homebrew package installed outside the Cellar (mostly `.app` bundles), managed with `brew --cask` | App (the bundle), token |
 | Installed Executables | The commands a package provides (`adaparse, adig` for `ada-url`), shown in its detail pane | Binaries (on screen), commands folder |
+| Pinned | A Homebrew package `brew pin` holds back from upgrades until unpinned | Locked, frozen |
+| Dependency (installed as) | A Homebrew package that arrived because something else needs it, not because the user asked for it | Transitive, indirect |
+| Table view | The list as sortable columns (Name, Version, Size, Status), toggled from the toolbar or ⌃⌘T | Grid |
 
 ## Actions
 
