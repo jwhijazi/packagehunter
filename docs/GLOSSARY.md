@@ -19,6 +19,9 @@ for milestone 1; later stories add terms before they are built.
 | Core | A foundation app other tools rely on (brew, node, npm, git, shells, python…). It can be updated, but PackageHunter never removes it | Essential, System, Protected |
 | Summary | The publisher's own one-paragraph description of an app, from its manifest, README, or brew info; absent when no local source has one | Description (the field), About |
 | Homepage | The project's own page on the web, when a local source publishes one; opens in the default browser | Website, URL |
+| Formula | A Homebrew package by its Cellar name (`openssl@4`, `ada-url`) — one row per formula, however many commands it installs | Binary, link |
+| Cask | A Homebrew package installed outside the Cellar (mostly `.app` bundles), managed with `brew --cask` | App (the bundle), token |
+| Installed Executables | The commands a package provides (`adaparse, adig` for `ada-url`), shown in its detail pane | Binaries (on screen), commands folder |
 
 ## Actions
 

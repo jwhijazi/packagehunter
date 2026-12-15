@@ -77,6 +77,31 @@ func brewCommands() {
     #expect(ManagerCommands.parseBrewUses("node\nrepomix\n") == ["node", "repomix"])
     #expect(ManagerCommands.parseBrewUses("wget git\nwget\n") == ["git", "wget"])
     #expect(ManagerCommands.parseBrewUses("") == [])
+    // Casks and the installed list (S-043).
+    #expect(ManagerCommands.brewUpdate(brew: "/opt/homebrew/bin/brew", formula: "alt-tab", isCask: true).arguments
+        == ["upgrade", "--cask", "alt-tab"])
+    #expect(ManagerCommands.brewRemove(brew: "/opt/homebrew/bin/brew", formula: "alt-tab", isCask: true).arguments
+        == ["uninstall", "--cask", "alt-tab"])
+    #expect(ManagerCommands.brewInstalledCommand(brew: "/opt/homebrew/bin/brew").arguments
+        == ["info", "--json=v2", "--installed"])
+}
+
+@Test("brew info --installed parses to packages: formulae, deps, cask artifacts (S-043)")
+func brewInstalledParsing() {
+    let json = #"{"formulae":[{"name":"ada-url","desc":"URL parser","homepage":"https://ada-url.com","versions":{"stable":"4.1.1"},"linked_keg":"4.1.1_1","installed":[{"version":"4.1.1_1","sbom":"/opt/homebrew/Cellar/ada-url/4.1.1_1/sbom.spdx.json","runtime_dependencies":[{"full_name":"fmt","version":"12.2.1"}]}]}],"casks":[{"token":"alt-tab","desc":"AltTab","homepage":"https://alt-tab.app","version":"11.11.0","installed":"11.11.0","artifacts":[{"app":["AltTab.app"],"target":"/Applications/AltTab.app"},{"binary":["/opt/homebrew/bin/alttab"]}]}]}"#
+    let packages = ManagerCommands.parseBrewInstalled(Data(json.utf8))
+    #expect(packages.count == 2)
+    #expect(packages[0].name == "ada-url")
+    #expect(packages[0].isCask == false)
+    #expect(packages[0].version == "4.1.1_1")
+    #expect(packages[0].cellarPath == "/opt/homebrew/Cellar/ada-url/4.1.1_1")
+    #expect(packages[0].dependencies.map(\.name) == ["fmt"])
+    #expect(packages[1].name == "alt-tab")
+    #expect(packages[1].isCask == true)
+    #expect(packages[1].artifactPaths == ["/Applications/AltTab.app"])
+    #expect(packages[1].executablePaths == ["/opt/homebrew/bin/alttab"])
+    #expect(ManagerCommands.parseBrewInstalled(Data("{}".utf8)).isEmpty)
+    #expect(ManagerCommands.parseBrewInstalled(Data("junk".utf8)).isEmpty)
 }
 
 @Test("resolveBrew prefers the sibling brew in the app's bin folder")
@@ -94,4 +119,16 @@ func processRunner() async throws {
     #expect(output.exitCode == 0)
     #expect(output.stdout.contains("hello world"))
     #expect(output.lastLines.contains("hello world"))
+}
+
+@Test("Process runner drains output larger than the pipe buffer without deadlocking (S-043)")
+func processRunnerLargeOutput() async throws {
+    // ~200 KB of stdout: reading only after exit would hang forever,
+    // as `brew info --json=v2 --installed` once did in a real scan.
+    let runner = ProcessCommandRunner()
+    let output = try await runner.run(ManagerCommand(
+        executable: "/usr/bin/python3",
+        arguments: ["-c", "import sys; sys.stdout.write('x' * 200000)"]))
+    #expect(output.exitCode == 0)
+    #expect(output.stdout.count == 200000)
 }

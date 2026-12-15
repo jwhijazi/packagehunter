@@ -117,6 +117,19 @@ struct AppDetail: View {
                     if !app.runtimeRequirement.isEmpty {
                         LabeledContent("Needs") { Text(app.runtimeRequirement) }
                     }
+                    if app.appKind == .brew && !app.formula.isEmpty && app.formula != app.name {
+                        LabeledContent(app.isCask ? "Cask" : "Formula") { Text(app.formula) }
+                    }
+                    if !app.executablePaths.isEmpty {
+                        let names = app.executablePaths
+                            .map { ($0 as NSString).lastPathComponent }
+                            .joined(separator: ", ")
+                        LabeledContent("Installed Executables") {
+                            Text(names)
+                                .lineLimit(3)
+                                .help(names)
+                        }
+                    }
                 }
                 Section("Actions") {
                     FlowLayout(spacing: Space.sm, lineSpacing: Space.sm) {
@@ -224,7 +237,15 @@ struct AppDetail: View {
                     }
                 }
                 Section("Dependencies") {
-                    dependencyRows(app.dependencyTree, depth: 0)
+                    if model.brewDepsLoadingUUID == app.uuid {
+                        HStack(spacing: Space.sm) {
+                            ProgressView().controlSize(.small)
+                            Text("Loading dependencies…")
+                                .foregroundStyle(.secondary)
+                        }
+                    } else {
+                        dependencyRows(app.dependencyTree, depth: 0)
+                    }
                     if dependents.isEmpty {
                         Text("Nothing else found depends on this")
                             .foregroundStyle(.secondary)
@@ -290,7 +311,7 @@ struct AppDetail: View {
     private func updateMessage(for app: DiscoveredApp) -> String {
         if app.appKind == .brew {
             if let brew = ManagerCommands.resolveBrew(home: URL(filePath: NSHomeDirectory()), sourceFolder: app.sourceFolder) {
-                return "This will run:\n\(ManagerCommands.brewUpdate(brew: brew, formula: app.formula).displayString)"
+                return "This will run:\n\(ManagerCommands.brewUpdate(brew: brew, formula: app.formula, isCask: app.isCask).displayString)"
             }
             return "brew couldn't be found on this Mac, so \(app.name) can't be updated from here."
         }

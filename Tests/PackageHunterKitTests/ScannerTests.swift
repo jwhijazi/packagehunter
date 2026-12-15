@@ -246,15 +246,106 @@ func coreMarking() {
     #expect(core("personal/bin/node") == false)
     #expect(core("fnm/node-versions/v22/installation/bin/node") == true)
     #expect(core("fnm/node-versions/v22/installation/bin/npm") == true)
-    #expect(core("local/bin/python3.15") == true)
+    // The python3.15 link groups under its formula name (S-043) and
+    // stays Core via the versioned-formula base name.
+    #expect(result.apps.first { $0.formula == "python@3.15" }?.isCore == true)
     #expect(core("swiftbin/swiftformat") == false)
 
-    // The pure classifier agrees, including the python3.x spelling.
+    // The pure classifier agrees, including the python3.x spelling
+    // and versioned formula names (openssl@4, S-043).
+    #expect(CoreClassifier.isCore(name: "openssl@4", kind: .brew, sourceFolder: "/opt/homebrew/bin", symlinkTarget: ""))
+    #expect(CoreClassifier.isCore(name: "python@3.15", kind: .brew, sourceFolder: "/opt/homebrew/bin", symlinkTarget: ""))
     #expect(CoreClassifier.isCore(name: "python3.15", kind: .shell, sourceFolder: "/opt/homebrew/bin", symlinkTarget: ""))
     #expect(!CoreClassifier.isCore(name: "python3x", kind: .shell, sourceFolder: "/opt/homebrew/bin", symlinkTarget: ""))
     #expect(!CoreClassifier.isCore(name: "git", kind: .shell, sourceFolder: "/Users/jalal/bin", symlinkTarget: ""))
     #expect(CoreClassifier.isCore(name: "python3.15", kind: .shell, sourceFolder: "/Users/jalal/.local/bin",
                                   symlinkTarget: "/Users/jalal/.local/share/uv/python/cpython-3.15-macos-aarch64-none/bin/python3.15"))
+}
+
+@Test("Homebrew bins group into one row per formula, executables gathered (S-043)")
+func homebrewGrouping() {
+    let fx = Fixture()
+    defer { fx.cleanup() }
+    for tool in ["lz4", "lz4c", "lz4cat"] {
+        fx.write("prefix/Cellar/lz4/1.11.1/bin/\(tool)", "x", executable: true)
+        fx.link("prefix/bin/\(tool)", to: fx.url("prefix/Cellar/lz4/1.11.1/bin/\(tool)").path)
+    }
+
+    let result = FolderScanner(folders: [ScanFolder(url: fx.url("prefix/bin"))]).scan()
+    let brewRows = result.apps.filter { $0.kind == .brew }
+
+    #expect(brewRows.count == 1)
+    #expect(brewRows.first?.name == "lz4")
+    #expect(brewRows.first?.formula == "lz4")
+    #expect(brewRows.first?.path.hasSuffix("Cellar/lz4/1.11.1") == true)
+    #expect(brewRows.first?.entryType == .packageFolder)
+    #expect(brewRows.first?.symlinkTarget.isEmpty == true)
+    #expect(brewRows.first?.executablePaths.map { ($0 as NSString).lastPathComponent }.sorted()
+        == ["lz4", "lz4c", "lz4cat"])
+    // No brew ran: dependencies are honestly unknown, not "none".
+    #expect(brewRows.first?.brewDepsFetched == false)
+}
+
+@Test("brew installed packages complete the scan: library formulae, deps, casks (S-043)")
+func brewInstalledPackages() {
+    let fx = Fixture()
+    defer { fx.cleanup() }
+    for tool in ["adaparse", "adig"] {
+        fx.write("prefix/Cellar/ada-url/4.1.1_1/bin/\(tool)", "x", executable: true)
+        fx.link("prefix/bin/\(tool)", to: fx.url("prefix/Cellar/ada-url/4.1.1_1/bin/\(tool)").path)
+    }
+    fx.write("prefix/Cellar/abseil/1.0/lib/libabseil.dylib", "lib")
+    // A cask: its app bundle in Applications, its binary link in bin.
+    fx.mkdir("Applications/AltTab.app/Contents/MacOS")
+    fx.write("Applications/AltTab.app/Contents/Info.plist",
+             "<?xml version=\"1.0\" encoding=\"UTF-8\"?><plist version=\"1.0\"><dict><key>CFBundleShortVersionString</key><string>11.11.0</string></dict></plist>")
+    fx.write("prefix/Caskroom/alt-tab/11.11.0/alttab", "x", executable: true)
+    fx.link("prefix/bin/alttab", to: fx.url("prefix/Caskroom/alt-tab/11.11.0/alttab").path)
+
+    let appPath = fx.url("Applications/AltTab.app").path
+    let cellar = fx.url("prefix/Cellar").path
+    let json = "{\"formulae\":["
+        + "{\"name\":\"ada-url\",\"desc\":\"URL parser\",\"homepage\":\"https://ada-url.com\","
+        + "\"versions\":{\"stable\":\"4.1.1\"},\"linked_keg\":\"4.1.1_1\","
+        + "\"installed\":[{\"version\":\"4.1.1_1\",\"sbom\":\"\(cellar)/ada-url/4.1.1_1/sbom.spdx.json\","
+        + "\"runtime_dependencies\":[{\"full_name\":\"fmt\",\"version\":\"12.2.1\"},"
+        + "{\"full_name\":\"homebrew/core/simdutf\",\"version\":\"9.5.0\"}]}]},"
+        + "{\"name\":\"fmt\",\"desc\":\"Formatting library\",\"versions\":{\"stable\":\"12.2.1\"},"
+        + "\"installed\":[{\"version\":\"12.2.1\",\"sbom\":\"\(cellar)/fmt/12.2.1/sbom.spdx.json\",\"runtime_dependencies\":[]}]},"
+        + "{\"name\":\"abseil\",\"desc\":\"C++ Common Libraries\",\"versions\":{\"stable\":\"1.0\"},"
+        + "\"installed\":[{\"version\":\"1.0\",\"sbom\":\"\(cellar)/abseil/1.0/sbom.spdx.json\",\"runtime_dependencies\":[]}]}],"
+        + "\"casks\":[{\"token\":\"alt-tab\",\"desc\":\"Enable Windows-like alt-tab\","
+        + "\"homepage\":\"https://alt-tab.app\",\"version\":\"11.11.0\",\"installed\":\"11.11.0\","
+        + "\"artifacts\":[{\"app\":[\"AltTab.app\"],\"target\":\"\(appPath)\"}]}]}"
+    let packages = ManagerCommands.parseBrewInstalled(Data(json.utf8))
+    #expect(packages.count == 4)
+
+    let result = FolderScanner(
+        folders: [
+            ScanFolder(url: fx.url("prefix/bin")),
+            ScanFolder(url: fx.url("Applications"), isApplications: true),
+        ],
+        brewPackages: packages).scan()
+    let byFormula = Dictionary(uniqueKeysWithValues:
+        result.apps.filter { $0.kind == .brew }.map { ($0.formula, $0) })
+
+    // One row per package, whatever its bin links.
+    #expect(Set(byFormula.keys) == ["ada-url", "fmt", "abseil", "alt-tab"])
+    #expect(result.apps.filter { $0.name == "ada-url" }.count == 1)
+    #expect(byFormula["ada-url"]?.executablePaths.map { ($0 as NSString).lastPathComponent }.sorted()
+        == ["adaparse", "adig"])
+    #expect(byFormula["ada-url"]?.dependencies.map(\.name) == ["fmt", "simdutf"])
+    #expect(byFormula["ada-url"]?.dependencies.first?.installed == true)
+    #expect(byFormula["ada-url"]?.dependencies.last?.installed == false)
+    #expect(byFormula["ada-url"]?.brewDepsFetched == true)
+    // Library formula with no bin link still gets its row.
+    #expect(byFormula["abseil"]?.summary == "C++ Common Libraries")
+    #expect(byFormula["abseil"]?.executablePaths.isEmpty == true)
+    // The cask merged into its bundle row; its bin link folded in.
+    #expect(byFormula["alt-tab"]?.isCask == true)
+    #expect(byFormula["alt-tab"]?.entryType == .appBundle)
+    #expect(byFormula["alt-tab"]?.executablePaths.first?.hasSuffix("prefix/bin/alttab") == true)
+    #expect(!result.apps.contains { $0.kind == .shell && $0.path.hasSuffix("bin/alttab") })
 }
 
 @Test("Homebrew links classify by Cellar formula and version, sized by the formula dir")
@@ -274,10 +365,14 @@ func homebrewClassification() {
     let result = FolderScanner(folders: [ScanFolder(url: fx.url("prefix/bin"))]).scan()
     let byName = Dictionary(uniqueKeysWithValues: result.apps.map { ($0.name, $0) })
 
-    #expect(byName["openssl"]?.kind == .brew)
-    #expect(byName["openssl"]?.formula == "openssl@4")
-    #expect(byName["openssl"]?.version == "4.1.1")
-    #expect(byName["openssl"]?.sizeBytes == 11)
+    // S-043: the row is the formula, with the bin link as its executable.
+    #expect(byName["openssl@4"]?.kind == .brew)
+    #expect(byName["openssl@4"]?.formula == "openssl@4")
+    #expect(byName["openssl@4"]?.version == "4.1.1")
+    #expect(byName["openssl@4"]?.sizeBytes == 11)
+    #expect(byName["openssl@4"]?.path.hasSuffix("Cellar/openssl@4/4.1.1") == true)
+    #expect(byName["openssl@4"]?.executablePaths.first?.hasSuffix("prefix/bin/openssl") == true)
+    #expect(byName["openssl@4"]?.isCore == true)
     #expect(byName["brew"]?.kind == .shell)
     #expect(byName["brew"]?.formula.isEmpty == true)
 

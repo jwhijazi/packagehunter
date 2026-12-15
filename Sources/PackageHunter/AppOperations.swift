@@ -135,7 +135,7 @@ extension AppModel {
 
     func updateCommand(for app: DiscoveredApp, managerPath: String) -> ManagerCommand {
         switch app.appKind {
-        case .brew: return ManagerCommands.brewUpdate(brew: managerPath, formula: app.formula)
+        case .brew: return ManagerCommands.brewUpdate(brew: managerPath, formula: app.formula, isCask: app.isCask)
         case .swiftPackage: return ManagerCommands.gitPullCommand(git: managerPath, path: app.path)
         case .npm: return ManagerCommands.npmUpdate(npm: managerPath, package: app.name)
         case .shell, .swift, .app: return ManagerCommand(executable: managerPath, arguments: [])
@@ -153,7 +153,7 @@ extension AppModel {
 
     func removeCommand(for app: DiscoveredApp, managerPath: String) -> ManagerCommand {
         switch app.appKind {
-        case .brew: return ManagerCommands.brewRemove(brew: managerPath, formula: app.formula)
+        case .brew: return ManagerCommands.brewRemove(brew: managerPath, formula: app.formula, isCask: app.isCask)
         case .npm: return ManagerCommands.npmRemove(npm: managerPath, package: app.name)
         case .shell, .swift, .app, .swiftPackage: return ManagerCommand(executable: managerPath, arguments: [])
         }
@@ -292,13 +292,22 @@ extension AppModel {
                 files.append(app.path)
             }
         case .brew:
-            let target = app.symlinkTarget.isEmpty ? app.path : app.symlinkTarget
-            if let info = BrewClassifier.classify(resolvedPath: target) {
-                files.append(info.cellarPath)
-            }
-            files.append(contentsOf: apps.filter { $0.formula == app.formula }.map(\.path))
-            if !apps.contains(where: { $0.uuid == app.uuid }) {
+            if app.isCask {
+                // The bundle (or Caskroom dir) plus every binary
+                // artifact link the scan found for the cask.
                 files.append(app.path)
+                files.append(contentsOf: app.executablePaths)
+            } else {
+                // The formula's Cellar directory plus every bin link
+                // it provides — gathered from this row's executables
+                // and, for legacy per-binary rows, sibling rows.
+                files.append(app.path)
+                let target = app.symlinkTarget.isEmpty ? app.path : app.symlinkTarget
+                if let info = BrewClassifier.classify(resolvedPath: target) {
+                    files.append(info.cellarPath)
+                }
+                files.append(contentsOf: app.executablePaths)
+                files.append(contentsOf: apps.filter { $0.formula == app.formula }.map(\.path))
             }
         case .swiftPackage:
             files.append(app.path)
@@ -312,7 +321,7 @@ extension AppModel {
     /// (`brew uses --installed`), fetched when the removal
     /// confirmation is requested so its warning is current.
     func fetchBrewUses(_ app: DiscoveredApp, runner: any CommandRunning) async -> [String] {
-        guard app.appKind == .brew, let brewPath = managerPath(for: app) else { return [] }
+        guard app.appKind == .brew, !app.isCask, let brewPath = managerPath(for: app) else { return [] }
         let command = ManagerCommands.brewUses(brew: brewPath, formula: app.formula)
         guard let output = try? await runner.run(command), output.exitCode == 0 else { return [] }
         return ManagerCommands.parseBrewUses(output.stdout)
@@ -324,7 +333,7 @@ extension AppModel {
     /// about dependents with current data.
     func requestRemoveConfirmation(_ app: DiscoveredApp) {
         guard canRemove(app), app.appKind == .npm || app.appKind == .brew || app.appKind == .swiftPackage else { return }
-        if app.appKind == .brew {
+        if app.appKind == .brew && !app.isCask {
             preparingRemoveUUID = app.uuid
             removePrepTask = Task { @MainActor in
                 let names = await self.fetchBrewUses(app, runner: ProcessCommandRunner())

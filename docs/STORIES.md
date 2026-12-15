@@ -996,6 +996,62 @@ title + summary header block with favorite star, icon+text actions
 in a flowing row, Copy Path "Copied" feedback, and Remove moved to
 its own red Danger Zone section. Motion tokens in `UI/Motion.swift`.
 
+## M14 — Homebrew packages, not binaries
+
+### S-043 One row per Homebrew formula or cask
+As the user, I open the Homebrew page and see one row per formula or
+cask — `ada-url`, `lz4`, `xz` — instead of one row per binary those
+formulae happen to install (`adaparse`, `lz4c`, `lz4cat`, …), so the
+list is the set of packages I installed, and Used By / Remove act on
+the package, not on one of its links.
+Screens: brew-light.png (seeded formula row with executables), all-light.png
+Depends: S-030, S-031, S-041
+Acceptance:
+- [unit] Scanning a prefix where several bin links point into one
+  Cellar formula yields exactly one Homebrew row for that formula:
+  name = formula, Path = the Cellar version directory, executables =
+  every bin/sbin link path found for it (even when `brew` itself is
+  unavailable — grouping needs no network or subprocess).
+- [unit] `brew info --json=v2 --installed` parses to one package per
+  formula and per cask (name/token, installed version, desc, homepage,
+  runtime dependencies with installed flags, Cellar path / app
+  artifact, binary artifacts); a scan fed that parse also lists
+  library formulae with no bin link, and formula rows carry the
+  parsed dependencies — so Used By is computed formula-to-formula.
+- [unit] A cask whose artifact is a scanned `.app` bundle merges into
+  that bundle's row (Kind Homebrew, also listed on the Apps page);
+  cask binary links in the prefix bin fold into the cask row's
+  executables instead of appearing as Shell rows.
+- [unit] Core marking still protects versioned formulae
+  (`openssl@4`, `python@3.15`) under their formula names.
+- [self] Stored pre-fix rows (one per bin link) collapse on launch
+  into one row per formula at the Cellar path, executables gathered,
+  star/selection preserved; selecting a formula whose dependencies
+  were never fetched gets them from a single `brew info` call and
+  stores them; the removal plan names the Cellar directory plus
+  every executable link, and removal still runs exactly
+  `brew uninstall <formula>` (casks: `brew uninstall --cask <token>`,
+  updates likewise with `--cask`).
+- [snap] The Homebrew page lists formula rows, and the detail pane
+  shows an "Installed Executables" field (names, comma-joined) for
+  formulae/casks that provide commands, and none when they don't.
+Status: done
+
+UX:
+- Flow: Scan Now (or launch over a pre-fix store) -> one row per
+  formula/cask -> select one -> detail shows version, summary,
+  Installed Executables, formula-level Dependencies and Used By ->
+  Update/Remove run the formula command after confirmation
+- Surface: Homebrew sidebar page (S-030's page, now package-shaped);
+  detail fields + Dependencies (S-006/S-017); cask apps also appear
+  on the Apps page (same row, no duplicate)
+- States: brew unavailable at scan time = grouped rows with empty
+  dependencies, filled lazily on first selection; library formulae
+  show no executables row
+- Words: field "Installed Executables"; Kind stays "Homebrew"
+- Access: executables list is one text block in VoiceOver order;
+  rows keep name + Kind labels
+
 ## Later
 - S-040 Open-source release: final name and bundle ID, notarized DMG,
   README with screenshots. Preceded by a full `mac-design` audit pass

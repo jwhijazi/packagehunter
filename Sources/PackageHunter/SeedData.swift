@@ -46,14 +46,20 @@ enum SeedData {
                 entryType: .binary, sizeBytes: 84_000_000, isCore: true),
             ScannedApp(
                 name: "git", kind: .brew,
-                path: "/opt/homebrew/bin/git", sourceFolder: "/opt/homebrew/bin",
-                entryType: .symlink, symlinkTarget: "/opt/homebrew/Cellar/git/2.48.1/bin/git",
-                version: "2.48.1", sizeBytes: 14_000_000, formula: "git"),
+                path: "/opt/homebrew/Cellar/git/2.48.1", sourceFolder: "/opt/homebrew/bin",
+                entryType: .packageFolder,
+                version: "2.48.1", sizeBytes: 14_000_000,
+                dependencies: [
+                    DependencyNode(name: "gettext", version: "0.25.1", installed: true),
+                    DependencyNode(name: "pcre2", version: "10.47", installed: true),
+                ],
+                formula: "git", executablePaths: ["/opt/homebrew/bin/git"], brewDepsFetched: true),
             ScannedApp(
                 name: "hello", kind: .brew,
-                path: "/opt/homebrew/bin/hello", sourceFolder: "/opt/homebrew/bin",
-                entryType: .symlink, symlinkTarget: "/opt/homebrew/Cellar/hello/2.12.3/bin/hello",
-                version: "2.12.3", sizeBytes: 193_300, formula: "hello"),
+                path: "/opt/homebrew/Cellar/hello/2.12.3", sourceFolder: "/opt/homebrew/bin",
+                entryType: .packageFolder,
+                version: "2.12.3", sizeBytes: 193_300, formula: "hello",
+                executablePaths: ["/opt/homebrew/bin/hello"], brewDepsFetched: true),
             ScannedApp(
                 name: "git", kind: .shell,
                 path: "/Users/jalal/bin/git", sourceFolder: "/Users/jalal/bin",

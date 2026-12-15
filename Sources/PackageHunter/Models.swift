@@ -40,6 +40,14 @@ final class DiscoveredApp {
     var isGitRepo: Bool = false
     /// Project homepage URL when a local source publishes one.
     var homepage: String = ""
+    /// JSON array of the command paths this package provides
+    /// (a Homebrew formula's bin links, S-043). Empty otherwise.
+    var executablePathsJSON: String = "[]"
+    /// True for a Homebrew cask row; `formula` holds the token.
+    var isCask: Bool = false
+    /// True once brew itself has been asked for this row's
+    /// dependencies, so an empty tree means genuinely none (S-043).
+    var brewDepsFetched: Bool = false
     var isStarred: Bool = false
     var createdAt: Date = Date.now
     /// A stable id for links, sync, and the agent CLI.
@@ -63,6 +71,12 @@ final class DiscoveredApp {
         formula = scanned.formula
         summary = scanned.summary
         homepage = scanned.homepage
+        isCask = scanned.isCask
+        brewDepsFetched = scanned.brewDepsFetched
+        if let data = try? JSONEncoder().encode(scanned.executablePaths),
+           let text = String(data: data, encoding: .utf8) {
+            executablePathsJSON = text
+        }
         isGitRepo = scanned.isGitRepo
         if let data = try? JSONEncoder().encode(scanned.dependencies),
            let text = String(data: data, encoding: .utf8) {
@@ -111,13 +125,29 @@ final class DiscoveredApp {
         return latest > installed
     }
 
+    /// The command paths this package provides, decoded from
+    /// `executablePathsJSON` (S-043).
+    var executablePaths: [String] {
+        guard let data = executablePathsJSON.data(using: .utf8),
+              let decoded = try? JSONDecoder().decode([String].self, from: data) else { return [] }
+        return decoded
+    }
+
+    func setExecutablePaths(_ paths: [String]) {
+        if let data = try? JSONEncoder().encode(paths),
+           let text = String(data: data, encoding: .utf8) {
+            executablePathsJSON = text
+        }
+    }
+
     /// This row as a scanner value, for the Kit's health findings.
     var scannedView: ScannedApp {
         ScannedApp(name: name, kind: appKind, path: path, sourceFolder: sourceFolder,
                    entryType: entryKind, symlinkTarget: symlinkTarget, version: version,
                    sizeBytes: sizeBytes, runtimeRequirement: runtimeRequirement,
                    isCore: isCore, formula: formula, isGitRepo: isGitRepo, isStarred: isStarred,
-                   summary: summary, homepage: homepage)
+                   summary: summary, homepage: homepage, executablePaths: executablePaths,
+                   isCask: isCask, brewDepsFetched: brewDepsFetched)
     }
 
     var isBrokenSymlink: Bool {
@@ -325,8 +355,18 @@ final class AppModel {
         let home = URL(filePath: NSHomeDirectory(), directoryHint: .isDirectory)
         let folders = ScanFolder.knownFolders(home: home, customFolders: customFolders)
         Task { @MainActor in
-            let result = await Task.detached(priority: .userInitiated) { [folders] in
-                FolderScanner(folders: folders).scan { count in
+            let result = await Task.detached(priority: .userInitiated) { [folders, home] in
+                // One `brew info --installed` call makes the scan
+                // package-shaped (S-043); without a reachable brew
+                // the scanner still groups formulae by Cellar target.
+                var brewPackages: [BrewInstalledPackage] = []
+                if let brew = ManagerCommands.resolveBrew(home: home, sourceFolder: "/opt/homebrew/bin"),
+                   let output = try? await ProcessCommandRunner().run(
+                       ManagerCommands.brewInstalledCommand(brew: brew)),
+                   output.exitCode == 0 {
+                    brewPackages = ManagerCommands.parseBrewInstalled(Data(output.stdout.utf8))
+                }
+                return FolderScanner(folders: folders, brewPackages: brewPackages).scan { count in
                     Task { @MainActor in self.scannedCount = count }
                 }
             }.value
@@ -357,6 +397,7 @@ final class AppModel {
         let latestByPath = Dictionary(existing.map { ($0.path, $0.latestVersion) }, uniquingKeysWith: { first, _ in first })
         let summaryByPath = Dictionary(existing.map { ($0.path, $0.summary) }, uniquingKeysWith: { first, _ in first })
         let homepageByPath = Dictionary(existing.map { ($0.path, $0.homepage) }, uniquingKeysWith: { first, _ in first })
+        let executablesByPath = Dictionary(existing.map { ($0.path, $0.executablePaths) }, uniquingKeysWith: { first, _ in first })
         let checkedByPath = Dictionary(existing.map { ($0.path, $0.lastCheckedAt) }, uniquingKeysWith: { first, _ in first })
         let selectedUUID = selection
 
@@ -372,6 +413,9 @@ final class AppModel {
             }
             if app.homepage.isEmpty, let keptHomepage = homepageByPath[item.path], !keptHomepage.isEmpty {
                 app.homepage = keptHomepage
+            }
+            if app.executablePaths.isEmpty, let keptExecutables = executablesByPath[item.path], !keptExecutables.isEmpty {
+                app.setExecutablePaths(keptExecutables)
             }
             if let checked = checkedByPath[item.path] { app.lastCheckedAt = checked }
             context.insert(app)
@@ -393,8 +437,17 @@ final class AppModel {
         var result = apps
         if page == .all {
             // GUI bundles live on their own Apps page, kept apart
-            // from the found commands (S-036).
-            result = result.filter { $0.appKind != .app && $0.appKind != .swiftPackage }
+            // from the found commands (S-036) — including cask
+            // bundles, merged into one row, listed on both pages
+            // (S-043).
+            result = result.filter {
+                $0.appKind != .app && $0.appKind != .swiftPackage
+                    && !($0.isCask && $0.entryKind == .appBundle)
+            }
+        } else if page == .apps {
+            result = result.filter {
+                $0.appKind == .app || ($0.isCask && $0.entryKind == .appBundle)
+            }
         } else if page == .favorites {
             result = result.filter(\.isStarred)
         } else if let kind = page.kind {
@@ -466,7 +519,8 @@ final class AppModel {
 
     /// Recompute Core marking and Homebrew classification from stored
     /// fields, so installs from before either classifier existed get
-    /// marked without a rescan.
+    /// marked without a rescan. Also collapses pre-S-043 per-binary
+    /// brew rows into one row per formula at its Cellar path.
     func refreshCoreMarking() {
         let context = container.mainContext
         let all = (try? context.fetch(FetchDescriptor<DiscoveredApp>())) ?? []
@@ -487,6 +541,40 @@ final class AppModel {
                 app.isCore = core
                 changed = true
             }
+        }
+        // Collapse legacy one-row-per-binary brew rows (S-043): the
+        // keeper takes the formula's name and Cellar path, every old
+        // row's path becomes an executable it provides, and stars,
+        // summaries, and the selection survive on the keeper.
+        let brewRows = all.filter { $0.appKind == .brew && !$0.formula.isEmpty && !$0.isCask }
+        for (formula, rows) in Dictionary(grouping: brewRows, by: \.formula) {
+            guard let info = rows.compactMap({ BrewClassifier.classify(
+                resolvedPath: $0.symlinkTarget.isEmpty ? $0.path : $0.symlinkTarget) }).first else { continue }
+            if rows.count == 1, rows[0].path == info.cellarPath, rows[0].entryKind == .packageFolder { continue }
+            let keeper = rows.first { $0.path == info.cellarPath } ?? rows[0]
+            var executables: [String] = []
+            for row in rows {
+                for path in (row.executablePaths.isEmpty ? [row.path] : row.executablePaths)
+                where path != info.cellarPath && !executables.contains(path) {
+                    executables.append(path)
+                }
+            }
+            if let kept = rows.first(where: { !$0.summary.isEmpty })?.summary { keeper.summary = kept }
+            if let kept = rows.first(where: { !$0.homepage.isEmpty })?.homepage { keeper.homepage = kept }
+            keeper.isStarred = rows.contains { $0.isStarred }
+            keeper.name = formula
+            keeper.path = info.cellarPath
+            keeper.entryType = EntryType.packageFolder.rawValue
+            keeper.symlinkTarget = ""
+            if keeper.version == "—" { keeper.version = info.version }
+            keeper.setExecutablePaths(executables.sorted())
+            keeper.isCore = CoreClassifier.isCore(name: formula, kind: .brew,
+                                                  sourceFolder: keeper.sourceFolder, symlinkTarget: "")
+            for row in rows where row !== keeper {
+                if selection == row.uuid { selection = keeper.uuid }
+                context.delete(row)
+            }
+            changed = true
         }
         if changed { try? context.save() }
     }
@@ -536,27 +624,43 @@ final class AppModel {
     // MARK: - Summary (S-041)
 
     var summaryLoadingUUID: UUID?
+    /// Set while a dependencies-only brew fetch runs, so the pane
+    /// can say so without hiding a summary it already has (S-043).
+    var brewDepsLoadingUUID: UUID?
 
-    /// Homebrew descriptions come from `brew info`, fetched lazily
-    /// when a brew app is selected (the scan never shells out per
-    /// formula) and stored on the row thereafter.
+    /// Homebrew descriptions, homepages, and dependencies come from
+    /// `brew info`, fetched lazily when a brew app is selected (rows
+    /// a scan built from brew's installed list already have all
+    /// three) and stored on the row thereafter.
     func fetchBrewSummary(_ app: DiscoveredApp, runner: any CommandRunning = ProcessCommandRunner()) async {
-        guard app.appKind == .brew, summaryLoadingUUID == nil,
-              app.summary.isEmpty || app.homepage.isEmpty,
+        guard app.appKind == .brew, summaryLoadingUUID == nil, brewDepsLoadingUUID == nil,
+              app.summary.isEmpty || app.homepage.isEmpty || !app.brewDepsFetched,
               let brewPath = managerPath(for: app) else { return }
-        summaryLoadingUUID = app.uuid
-        let command = ManagerCommands.brewInfoCommand(brew: brewPath, formula: app.formula)
+        if app.summary.isEmpty { summaryLoadingUUID = app.uuid }
+        if !app.brewDepsFetched { brewDepsLoadingUUID = app.uuid }
+        let command = ManagerCommands.brewInfoCommand(brew: brewPath, formula: app.formula, isCask: app.isCask)
         if let output = try? await runner.run(command), output.exitCode == 0 {
             let parsed = ManagerCommands.parseBrewInfo(Data(output.stdout.utf8))
             if let desc = parsed.desc, app.summary.isEmpty { app.summary = desc }
             if let homepage = parsed.homepage, app.homepage.isEmpty { app.homepage = homepage }
+            if !parsed.dependencies.isEmpty, app.dependencyTree.isEmpty {
+                if let data = try? JSONEncoder().encode(parsed.dependencies),
+                   let text = String(data: data, encoding: .utf8) {
+                    app.dependenciesJSON = text
+                    app.cachedDependencyTree = nil
+                    app.cachedDependencyNames = nil
+                }
+            }
+            app.brewDepsFetched = true
             try? container.mainContext.save()
         }
         summaryLoadingUUID = nil
+        brewDepsLoadingUUID = nil
     }
 
     func requestBrewSummary(_ app: DiscoveredApp) {
-        guard app.appKind == .brew, app.summary.isEmpty else { return }
+        guard app.appKind == .brew,
+              app.summary.isEmpty || app.homepage.isEmpty || !app.brewDepsFetched else { return }
         Task { @MainActor in await self.fetchBrewSummary(app) }
     }
 

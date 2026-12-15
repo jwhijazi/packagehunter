@@ -2,6 +2,37 @@
 
 Symptom, cause, fix — and the rule to carry forward.
 
+## Homebrew list showed binaries, not packages (2026-12-15, S-043)
+
+- Symptom: the Homebrew page listed `adaparse`, `lz4c`, `lz4cat`,
+  `lzcat`… — one row per bin link — with wrong "No dependencies /
+  Nothing else depends on this" readings and a Remove that acted on
+  a symlink's formula from a single link's view.
+- Cause: the scanner treated every `/opt/homebrew/bin` symlink as a
+  package and only borrowed the formula name from its Cellar target.
+- Fix: the Homebrew page is built from `brew info --json=v2
+  --installed` (one call): one row per formula/cask with parsed
+  desc, homepage, version, and runtime dependencies; bin links fold
+  into the formula's Installed Executables (grouping works from the
+  filesystem alone when brew is unreachable); casks merge into their
+  `.app` rows; stored per-binary rows collapse on launch.
+- Rule: list what the manager installs — packages — and treat the
+  commands they provide as detail, never as rows.
+
+## First brew-backed scan hung forever (2026-12-15, S-043 follow-up)
+
+- Symptom: Scan Now (with the new `brew info --installed` step)
+  never finished; the list sat at "Scanning…" indefinitely.
+- Cause: `ProcessCommandRunner` read stdout/stderr only after the
+  process exited. `brew info --installed` emits ~185 KB — past the
+  64 KB pipe buffer the process blocks writing, the runner blocks
+  waiting for exit, and small lazy fetches had hidden the flaw.
+- Fix: drain both pipes on background queues while the process runs
+  and join the readers in the termination handler; regression test
+  pushes 200 KB through the runner.
+- Rule: any `Process` runner must drain pipes concurrently — output
+  size is not bounded by what today's commands happen to print.
+
 ## Summaries missing on npm/Swift packages (2026-12-15, S-041 follow-up)
 
 - Symptom: Homebrew apps showed summaries; npm and Swift packages

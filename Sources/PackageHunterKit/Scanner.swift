@@ -78,12 +78,22 @@ public struct ScannedApp: Codable, Sendable, Equatable {
     public var summary: String
     /// Project homepage URL when a local source publishes one.
     public var homepage: String
+    /// Full paths of the commands this package provides: a Homebrew
+    /// formula's bin/sbin links (S-043), a cask's binary artifacts.
+    /// Empty for other kinds.
+    public var executablePaths: [String]
+    /// True for a Homebrew cask row (token kept in `formula`).
+    public var isCask: Bool
+    /// True when dependencies came from brew itself, so an empty tree
+    /// means "genuinely none" rather than "never asked" (S-043).
+    public var brewDepsFetched: Bool
 
     public init(name: String, kind: AppKind, path: String, sourceFolder: String,
                 entryType: EntryType, symlinkTarget: String = "", version: String = "—",
                 sizeBytes: Int64 = 0, dependencies: [DependencyNode] = [],
                 runtimeRequirement: String = "", isCore: Bool = false, formula: String = "",
-                isGitRepo: Bool = false, isStarred: Bool = false, summary: String = "", homepage: String = "") {
+                isGitRepo: Bool = false, isStarred: Bool = false, summary: String = "", homepage: String = "",
+                executablePaths: [String] = [], isCask: Bool = false, brewDepsFetched: Bool = false) {
         self.name = name
         self.kind = kind
         self.path = path
@@ -100,6 +110,9 @@ public struct ScannedApp: Codable, Sendable, Equatable {
         self.isStarred = isStarred
         self.summary = summary
         self.homepage = homepage
+        self.executablePaths = executablePaths
+        self.isCask = isCask
+        self.brewDepsFetched = brewDepsFetched
     }
 }
 
@@ -202,18 +215,27 @@ public struct ScanFolder: Sendable, Equatable {
 /// logic: no SwiftUI, no SwiftData, so unit tests drive it with fixtures.
 public struct FolderScanner: Sendable {
     public var folders: [ScanFolder]
+    /// Packages from `brew info --json=v2 --installed` (S-043), when
+    /// the caller could run brew; empty means filesystem-only, and
+    /// Homebrew formulae are still grouped locally by Cellar target.
+    public var brewPackages: [BrewInstalledPackage]
     // Computed, not stored: FileManager is not Sendable, and the shared
     // instance is itself documented thread-safe for these calls.
     private var fileManager: FileManager { .default }
 
-    public init(folders: [ScanFolder]) {
+    public init(folders: [ScanFolder], brewPackages: [BrewInstalledPackage] = []) {
         self.folders = folders
+        self.brewPackages = brewPackages
     }
 
     public func scan(onProgress: (@Sendable (Int) -> Void)? = nil) -> ScanResult {
         var apps: [ScannedApp] = []
         var unreadable: [String] = []
         var seenPaths = Set<String>()
+        // Homebrew bin links group into one row per formula (S-043):
+        // every link into one Cellar version is an executable that
+        // formula provides, not a package of its own.
+        var brewGroups: [String: ScannedApp] = [:]
         for folder in folders {
             guard fileManager.fileExists(atPath: folder.url.path) else { continue }
             let entries: [URL]
@@ -225,10 +247,43 @@ public struct FolderScanner: Sendable {
             }
             for entry in entries.sorted(by: { $0.lastPathComponent < $1.lastPathComponent }) {
                 guard let app = scanEntry(entry, in: folder) else { continue }
+                if app.kind == .brew,
+                   let info = BrewClassifier.classify(resolvedPath: app.symlinkTarget.isEmpty ? app.path : app.symlinkTarget) {
+                    if var group = brewGroups[info.cellarPath] {
+                        if !group.executablePaths.contains(app.path) {
+                            group.executablePaths.append(app.path)
+                            brewGroups[info.cellarPath] = group
+                        }
+                    } else {
+                        var group = app
+                        group.name = ItemTitle.clean(info.formula)
+                        group.path = info.cellarPath
+                        group.entryType = .packageFolder
+                        group.symlinkTarget = ""
+                        group.formula = info.formula
+                        group.executablePaths = [app.path]
+                        group.isCore = CoreClassifier.isCore(
+                            name: info.formula, kind: .brew,
+                            sourceFolder: app.sourceFolder, symlinkTarget: app.symlinkTarget)
+                        brewGroups[info.cellarPath] = group
+                    }
+                    onProgress?(apps.count + brewGroups.count)
+                    continue
+                }
                 guard seenPaths.insert(app.path).inserted else { continue }
                 apps.append(app)
-                onProgress?(apps.count)
+                onProgress?(apps.count + brewGroups.count)
             }
+        }
+        for group in brewGroups.values.sorted(by: { $0.name < $1.name })
+        where seenPaths.insert(group.path).inserted {
+            apps.append(group)
+        }
+        // brew's own package list (when reachable) completes the
+        // picture: library formulae with no bin link, parsed
+        // dependencies/summaries, and casks (S-043).
+        if !brewPackages.isEmpty {
+            applyBrewPackages(&apps, seenPaths: &seenPaths)
         }
         // Swift package checkouts (S-034): folders holding a
         // Package.swift under the known roots / DerivedData.
@@ -245,6 +300,95 @@ public struct FolderScanner: Sendable {
             ($0.name.lowercased(), $0.path) < ($1.name.lowercased(), $1.path)
         }
         return ScanResult(apps: apps, unreadableFolders: unreadable)
+    }
+
+    /// Fold `brew info --installed` packages into the scan (S-043).
+    /// Formulae enrich their grouped row (or appear fresh when they
+    /// install no bin link); casks merge into a scanned `.app` row
+    /// for the same bundle when there is one, and their binary links
+    /// in the prefix bin fold into the cask's executables.
+    private func applyBrewPackages(_ apps: inout [ScannedApp], seenPaths: inout Set<String>) {
+        func prefixPath() -> String {
+            for package in brewPackages where !package.cellarPath.isEmpty {
+                let parts = package.cellarPath.split(separator: "/").map(String.init)
+                if let index = parts.firstIndex(of: "Cellar") {
+                    return "/" + parts[..<index].joined(separator: "/")
+                }
+            }
+            for folder in folders where folder.url.lastPathComponent == "bin" || folder.url.lastPathComponent == "sbin" {
+                let path = folder.url.deletingLastPathComponent().path
+                if path.hasSuffix("homebrew") || path == "/opt/homebrew" || path == "/usr/local" { return path }
+            }
+            return "/opt/homebrew"
+        }
+        let prefix = prefixPath()
+
+        for package in brewPackages where !package.isCask {
+            if let index = apps.firstIndex(where: {
+                $0.kind == .brew && !$0.isCask && $0.formula == package.name
+                    && (package.cellarPath.isEmpty || $0.path == package.cellarPath)
+            }) {
+                if apps[index].summary.isEmpty { apps[index].summary = package.summary }
+                if apps[index].homepage.isEmpty { apps[index].homepage = package.homepage }
+                if package.version != "—" { apps[index].version = package.version }
+                apps[index].dependencies = package.dependencies
+                apps[index].brewDepsFetched = true
+                continue
+            }
+            let path = package.cellarPath.isEmpty ? "\(prefix)/Cellar/\(package.name)" : package.cellarPath
+            guard seenPaths.insert(path).inserted else { continue }
+            let sourceFolder = "\(prefix)/bin"
+            apps.append(ScannedApp(
+                name: ItemTitle.clean(package.name), kind: .brew, path: path,
+                sourceFolder: sourceFolder, entryType: .packageFolder,
+                version: package.version,
+                sizeBytes: package.cellarPath.isEmpty ? 0 : folderSize(URL(filePath: path, directoryHint: .isDirectory)),
+                dependencies: package.dependencies,
+                isCore: CoreClassifier.isCore(name: package.name, kind: .brew,
+                                              sourceFolder: sourceFolder, symlinkTarget: ""),
+                formula: package.name, summary: package.summary, homepage: package.homepage,
+                brewDepsFetched: true))
+        }
+
+        for package in brewPackages where package.isCask {
+            var executables = package.executablePaths
+            // Bin links into this cask's Caskroom folder are the
+            // cask's commands, not Shell packages of their own.
+            apps.removeAll { row in
+                guard row.kind == .shell,
+                      row.symlinkTarget.contains("/Caskroom/\(package.name)/") else { return false }
+                if !executables.contains(row.path) { executables.append(row.path) }
+                return true
+            }
+            executables = Array(Set(executables)).sorted()
+            let artifact = package.artifactPaths.first
+            let path = artifact ?? "\(prefix)/Caskroom/\(package.name)"
+            let sourceFolder = "\(prefix)/bin"
+            if let index = apps.firstIndex(where: { $0.path == path }) {
+                // The bundle the Apps page already lists: one row,
+                // manageable as a cask, listed on both pages.
+                apps[index].kind = .brew
+                apps[index].formula = package.name
+                apps[index].isCask = true
+                if apps[index].summary.isEmpty { apps[index].summary = package.summary }
+                if apps[index].homepage.isEmpty { apps[index].homepage = package.homepage }
+                if package.version != "—" { apps[index].version = package.version }
+                apps[index].executablePaths = Array(Set(apps[index].executablePaths + executables)).sorted()
+                apps[index].brewDepsFetched = true
+                continue
+            }
+            guard seenPaths.insert(path).inserted else { continue }
+            apps.append(ScannedApp(
+                name: ItemTitle.clean(package.name), kind: .brew, path: path,
+                sourceFolder: sourceFolder,
+                entryType: path.hasSuffix(".app") ? .appBundle : .packageFolder,
+                version: package.version,
+                sizeBytes: folderSize(URL(filePath: path, directoryHint: .isDirectory)),
+                isCore: CoreClassifier.isCore(name: package.name, kind: .brew,
+                                              sourceFolder: sourceFolder, symlinkTarget: ""),
+                formula: package.name, summary: package.summary, homepage: package.homepage,
+                executablePaths: executables, isCask: true, brewDepsFetched: true))
+        }
     }
 
     // MARK: - Swift packages (S-034)

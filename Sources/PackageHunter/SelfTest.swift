@@ -254,6 +254,27 @@ enum SelfTest {
                   markedBrew.map { model.removalPlan(for: $0).isEmpty } == true)
             if let markedBrew { context.delete(markedBrew); try? context.save() }
 
+            // Pre-S-043 rows: one per binary, same formula. Refresh
+            // collapses them into one formula row (S-043).
+            for tool in ["adaparse", "adig"] {
+                model.insertScanned(ScannedApp(name: tool, kind: .shell, path: "/opt/homebrew/bin/\(tool)",
+                                                sourceFolder: "/opt/homebrew/bin", entryType: .symlink,
+                                                symlinkTarget: "/opt/homebrew/Cellar/ada-url/4.1.1_1/bin/\(tool)"))
+            }
+            model.refreshCoreMarking()
+            let collapsedAda = apps().filter { $0.formula == "ada-url" }
+            check("stored per-binary brew rows collapse into one formula row",
+                  collapsedAda.count == 1 && collapsedAda.first?.name == "ada-url"
+                    && collapsedAda.first?.path == "/opt/homebrew/Cellar/ada-url/4.1.1_1"
+                    && collapsedAda.first?.executablePaths == ["/opt/homebrew/bin/adaparse", "/opt/homebrew/bin/adig"])
+            if let adaApp = collapsedAda.first {
+                check("collapsed formula removal plan lists Cellar dir and every bin link",
+                      model.removalPlan(for: adaApp, among: apps())
+                        == ["/opt/homebrew/Cellar/ada-url/4.1.1_1", "/opt/homebrew/bin/adaparse", "/opt/homebrew/bin/adig"])
+                context.delete(adaApp)
+                try? context.save()
+            }
+
             // A pre-S-030 stored row: Shell kind, Cellar target, no
             // version. Refresh must reclassify it Homebrew in place.
             model.insertScanned(ScannedApp(name: "hello", kind: .shell, path: "/opt/homebrew/bin/hello",
@@ -263,7 +284,9 @@ enum SelfTest {
             let reclassified = apps().first { $0.name == "hello" }
             check("stored shell rows reclassify as Homebrew on launch",
                   reclassified?.appKind == .brew && reclassified?.formula == "hello"
-                    && reclassified?.version == "2.12.3" && reclassified?.isCore == false)
+                    && reclassified?.version == "2.12.3" && reclassified?.isCore == false
+                    && reclassified?.path == "/opt/homebrew/Cellar/hello/2.12.3"
+                    && reclassified?.executablePaths == ["/opt/homebrew/bin/hello"])
             if let helloApp = reclassified {
                 check("brew removal plan lists the Cellar dir and bin link",
                       model.removalPlan(for: helloApp, among: apps())
@@ -279,15 +302,34 @@ enum SelfTest {
                 check("brew uses names the dependents",
                       uses == ["git", "wget"] && brewBox.commands.last?.arguments == ["uses", "--installed", "hello"])
                 await model.fetchBrewSummary(helloApp, runner: FakeRunner(
-                    box: brewBox, output: CommandOutput(exitCode: 0, stdout: #"{"formulae":[{"desc":"GNU hello binary","homepage":"https://www.gnu.org/software/hello/"}]}"#, stderr: "")))
+                    box: brewBox, output: CommandOutput(exitCode: 0, stdout: #"{"formulae":[{"desc":"GNU hello binary","homepage":"https://www.gnu.org/software/hello/","installed":[{"runtime_dependencies":[{"full_name":"pkg-config","version":"0.29.2"}]}]}]}"#, stderr: "")))
                 check("selecting a brew app fetches and stores its summary",
                       helloApp.summary == "GNU hello binary" && helloApp.homepage == "https://www.gnu.org/software/hello/"
+                        && helloApp.dependencyTree.map(\.name) == ["pkg-config"] && helloApp.brewDepsFetched
                         && brewBox.commands.last?.arguments == ["info", "--json=v2", "hello"])
                 let removedBrew = await model.performRemove(helloApp, runner: okBrew, managerPath: "/fixture/bin/brew",
                                                              onSuccess: { context.delete(helloApp); try? context.save() })
                 check("brew removal runs brew uninstall and drops the row",
                       removedBrew && brewBox.commands.last?.arguments == ["uninstall", "hello"]
                         && apps().first { $0.name == "hello" } == nil)
+            }
+
+            // A cask row merged onto its bundle (S-043): removal plans
+            // the bundle plus its binary links, command takes --cask.
+            model.insertScanned(ScannedApp(name: "alt-tab", kind: .brew, path: "/Applications/AltTab.app",
+                                            sourceFolder: "/Applications", entryType: .appBundle,
+                                            version: "11.11.0", formula: "alt-tab",
+                                            executablePaths: ["/opt/homebrew/bin/alttab"],
+                                            isCask: true, brewDepsFetched: true))
+            if let caskApp = apps().first(where: { $0.formula == "alt-tab" }) {
+                check("cask removal plan lists the bundle and its binary links",
+                      model.removalPlan(for: caskApp, among: apps())
+                        == ["/Applications/AltTab.app", "/opt/homebrew/bin/alttab"])
+                check("cask removal runs brew uninstall --cask",
+                      model.removeCommand(for: caskApp, managerPath: "/fixture/bin/brew").arguments
+                        == ["uninstall", "--cask", "alt-tab"])
+                context.delete(caskApp)
+                try? context.save()
             }
 
             model.insertScanned(ScannedApp(name: "deadlink", kind: .shell, path: "/tmp/ph-self/bin/deadlink",

@@ -64,7 +64,12 @@ enum AgentCommands {
                 guard let kind = AppKind(rawValue: kindText) else {
                     throw AgentError.usage("no kind \"\(kindText)\". Kinds: \(AppKind.allCases.map(\.rawValue).joined(separator: ", "))")
                 }
-                packages = packages.filter { $0.appKind == kind }
+                // Cask bundles are kind brew but list on the Apps
+                // page too (S-043) — mirror the window's filter.
+                packages = packages.filter {
+                    $0.appKind == kind
+                        || (kind == .app && $0.isCask && $0.entryKind == .appBundle)
+                }
             }
             if try args.bool("starred") == true { packages = packages.filter(\.isStarred) }
             if let text = args.string("search") {
@@ -148,6 +153,8 @@ extension DiscoveredApp {
         json["summary"] = summary
         json["homepage"] = homepage
         json["formula"] = formula
+        json["isCask"] = isCask
+        json["executables"] = executablePaths.map { ($0 as NSString).lastPathComponent }
         json["isGitRepo"] = isGitRepo
         json["dependencies"] = dependencyTree.map(\.name)
         json["dependencyCount"] = dependencyNames.count

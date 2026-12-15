@@ -14,7 +14,10 @@ import Foundation
 public enum CoreClassifier {
     public static func isCore(name: String, kind: AppKind, sourceFolder: String, symlinkTarget: String) -> Bool {
         let lower = name.lowercased()
-        guard foundationNames.contains(lower) || isPythonName(lower) else { return false }
+        // Versioned formulae (`openssl@4`, `python@3.15`) stay Core
+        // under their base name (S-043 makes the formula the row name).
+        let base = lower.split(separator: "@").first.map(String.init) ?? lower
+        guard foundationNames.contains(base) || isPythonName(lower) else { return false }
         return isManagerOwned(sourceFolder: sourceFolder, symlinkTarget: symlinkTarget)
     }
 

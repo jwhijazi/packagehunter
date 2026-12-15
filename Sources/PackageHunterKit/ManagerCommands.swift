@@ -65,35 +65,139 @@ public enum ManagerCommands {
 
     /// Bring one Homebrew formula to its latest version. No
     /// `@latest` dance exists or is needed: `brew upgrade` decides.
-    public static func brewUpdate(brew: String, formula: String) -> ManagerCommand {
-        ManagerCommand(executable: brew, arguments: ["upgrade", formula])
+    /// Casks take `--cask` (S-043).
+    public static func brewUpdate(brew: String, formula: String, isCask: Bool = false) -> ManagerCommand {
+        ManagerCommand(executable: brew, arguments: ["upgrade"] + (isCask ? ["--cask"] : []) + [formula])
     }
 
     /// Remove one Homebrew formula through brew itself.
-    public static func brewRemove(brew: String, formula: String) -> ManagerCommand {
-        ManagerCommand(executable: brew, arguments: ["uninstall", formula])
+    public static func brewRemove(brew: String, formula: String, isCask: Bool = false) -> ManagerCommand {
+        ManagerCommand(executable: brew, arguments: ["uninstall"] + (isCask ? ["--cask"] : []) + [formula])
+    }
+
+    /// Ask brew for every installed formula and cask in one call
+    /// (S-043): the package-shaped source the Homebrew page is built
+    /// from, instead of one row per bin link.
+    public static func brewInstalledCommand(brew: String) -> ManagerCommand {
+        ManagerCommand(executable: brew, arguments: ["info", "--json=v2", "--installed"])
     }
 
     /// Ask brew for one formula's metadata as JSON (its `desc` is the
-    /// summary a Homebrew app shows; fetched lazily on selection,
-    /// since the scan itself never shells out per formula).
-    public static func brewInfoCommand(brew: String, formula: String) -> ManagerCommand {
-        ManagerCommand(executable: brew, arguments: ["info", "--json=v2", formula])
+    /// summary a Homebrew app shows; fetched lazily on selection for
+    /// rows a scan sorted out without brew's help).
+    public static func brewInfoCommand(brew: String, formula: String, isCask: Bool = false) -> ManagerCommand {
+        ManagerCommand(executable: brew, arguments: ["info", "--json=v2"] + (isCask ? ["--cask"] : []) + [formula])
     }
 
-    /// The `desc` of the first formula in a `brew info --json=v2`
-    /// document, or nil when absent/empty.
-    /// The first formula's `desc` and `homepage` from a
-    /// `brew info --json=v2` document (S-041 summary, S-042 link).
-    public static func parseBrewInfo(_ data: Data) -> (desc: String?, homepage: String?) {
+    /// Parse a `brew info --json=v2 --installed` document into one
+    /// package per formula and cask (S-043). Formulae carry their
+    /// linked version, desc, homepage, runtime dependencies, and
+    /// Cellar path (from the install receipt's sbom path); casks
+    /// carry their token, artifact targets (`.app` bundles), and
+    /// binary artifacts.
+    public static func parseBrewInstalled(_ data: Data) -> [BrewInstalledPackage] {
+        guard let object = try? JSONSerialization.jsonObject(with: data),
+              let document = object as? [String: Any] else { return [] }
+        let formulae = document["formulae"] as? [[String: Any]] ?? []
+        let casks = document["casks"] as? [[String: Any]] ?? []
+        let installedNames = Set(formulae.compactMap { $0["name"] as? String })
+
+        func runtimeDependencies(of entry: [String: Any]) -> [DependencyNode] {
+            ((entry["runtime_dependencies"] as? [[String: Any]]) ?? []).map { dep in
+                let raw = (dep["full_name"] as? String) ?? ""
+                let name = raw.split(separator: "/").last.map(String.init) ?? raw
+                return DependencyNode(name: name, version: (dep["version"] as? String) ?? "—",
+                                      installed: installedNames.contains(name))
+            }
+        }
+
+        var packages: [BrewInstalledPackage] = []
+        for formula in formulae {
+            guard let name = formula["name"] as? String, !name.isEmpty else { continue }
+            let installed = formula["installed"] as? [[String: Any]] ?? []
+            let linked = formula["linked_keg"] as? String
+            let chosen = installed.first { ($0["version"] as? String) == linked } ?? installed.first
+            let stable = (formula["versions"] as? [String: Any])?["stable"] as? String
+            let cellarPath = (chosen?["sbom"] as? String).map {
+                URL(filePath: $0).deletingLastPathComponent().path
+            } ?? ""
+            packages.append(BrewInstalledPackage(
+                name: name, isCask: false,
+                version: (chosen?["version"] as? String) ?? linked ?? stable ?? "—",
+                summary: (formula["desc"] as? String) ?? "",
+                homepage: (formula["homepage"] as? String) ?? "",
+                dependencies: chosen.map(runtimeDependencies(of:)) ?? [],
+                cellarPath: cellarPath))
+        }
+        for cask in casks {
+            guard let token = cask["token"] as? String, !token.isEmpty else { continue }
+            var artifactPaths: [String] = []
+            var executablePaths: [String] = []
+            for artifact in cask["artifacts"] as? [[String: Any]] ?? [] {
+                func paths(_ key: String) -> [String] {
+                    // {"app": ["AltTab.app"], "target": "/Applications/AltTab.app"}:
+                    // the target is the installed path, the value is the source name.
+                    if artifact[key] != nil, let target = artifact["target"] as? String {
+                        return [target]
+                    }
+                    return (artifact[key] as? [Any] ?? []).compactMap { value in
+                        if let text = value as? String { return text }
+                        if let dict = value as? [String: Any] {
+                            return (dict["target"] as? String)
+                                ?? dict.values.compactMap { $0 as? String }.first
+                        }
+                        return nil
+                    }
+                }
+                artifactPaths += paths("app")
+                executablePaths += paths("binary")
+            }
+            packages.append(BrewInstalledPackage(
+                name: token, isCask: true,
+                version: (cask["installed"] as? String) ?? (cask["version"] as? String) ?? "—",
+                summary: (cask["desc"] as? String) ?? "",
+                homepage: (cask["homepage"] as? String) ?? "",
+                artifactPaths: artifactPaths, executablePaths: executablePaths))
+        }
+        return packages
+    }
+
+    /// The first package's `desc`, `homepage`, and runtime
+    /// dependencies from a `brew info --json=v2` document (S-041
+    /// summary, S-042 link, S-043 dependencies). Cask documents
+    /// (from `--cask`) are read from `casks` instead of `formulae`.
+    public static func parseBrewInfo(_ data: Data) -> (desc: String?, homepage: String?, dependencies: [DependencyNode]) {
         struct Document: Decodable {
-            struct Formula: Decodable { var desc: String?; var homepage: String? }
-            var formulae: [Formula]
+            struct Entry: Decodable {
+                var desc: String?
+                var homepage: String?
+                var installed: [Installed]?
+                struct Installed: Decodable {
+                    var runtimeDependencies: [Dep]?
+                    enum CodingKeys: String, CodingKey { case runtimeDependencies = "runtime_dependencies" }
+                    struct Dep: Decodable { var full_name: String?; var version: String? }
+                }
+            }
+            var formulae: [Entry] = []
+            var casks: [Entry] = []
+
+            enum CodingKeys: String, CodingKey { case formulae, casks }
+
+            init(from decoder: any Decoder) throws {
+                let container = try decoder.container(keyedBy: CodingKeys.self)
+                formulae = try container.decodeIfPresent([Entry].self, forKey: .formulae) ?? []
+                casks = try container.decodeIfPresent([Entry].self, forKey: .casks) ?? []
+            }
         }
         guard let document = try? JSONDecoder().decode(Document.self, from: data),
-              let first = document.formulae.first else { return (nil, nil) }
+              let first = (document.formulae.first ?? document.casks.first) else { return (nil, nil, []) }
         let desc = first.desc?.trimmingCharacters(in: .whitespacesAndNewlines)
-        return (desc?.isEmpty == false ? desc : nil, first.homepage)
+        let deps = (first.installed?.first?.runtimeDependencies ?? []).map { dep in
+            let raw = dep.full_name ?? ""
+            let name = raw.split(separator: "/").last.map(String.init) ?? raw
+            return DependencyNode(name: name, version: dep.version ?? "—", installed: true)
+        }
+        return (desc?.isEmpty == false ? desc : nil, first.homepage, deps)
     }
 
     public static func parseBrewInfoDescription(_ data: Data) -> String? {
@@ -196,6 +300,24 @@ public protocol CommandRunning: Sendable {
     func run(_ command: ManagerCommand) async throws -> CommandOutput
 }
 
+/// Thread-safe cell for bytes drained off a pipe (S-043 runner fix).
+private final class PipeDataBox: @unchecked Sendable {
+    private let lock = NSLock()
+    private var data = Data()
+
+    func append(_ chunk: Data) {
+        lock.lock()
+        data.append(chunk)
+        lock.unlock()
+    }
+
+    var value: Data {
+        lock.lock()
+        defer { lock.unlock() }
+        return data
+    }
+}
+
 public struct ProcessCommandRunner: CommandRunning {
     public init() {}
 
@@ -209,13 +331,27 @@ public struct ProcessCommandRunner: CommandRunning {
         process.standardError = stderrPipe
         return try await withTaskCancellationHandler {
             try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<CommandOutput, Error>) in
+                // Drain both pipes concurrently: reading only after
+                // exit deadlocks once output passes the pipe buffer
+                // (`brew info --installed` emits ~200 KB, S-043).
+                let drained = DispatchGroup()
+                let stdoutBox = PipeDataBox()
+                let stderrBox = PipeDataBox()
+                func drain(_ handle: FileHandle, into box: PipeDataBox) {
+                    drained.enter()
+                    DispatchQueue.global().async {
+                        box.append(handle.readDataToEndOfFile())
+                        drained.leave()
+                    }
+                }
+                drain(stdoutPipe.fileHandleForReading, into: stdoutBox)
+                drain(stderrPipe.fileHandleForReading, into: stderrBox)
                 process.terminationHandler = { finished in
-                    let stdoutData = stdoutPipe.fileHandleForReading.readDataToEndOfFile()
-                    let stderrData = stderrPipe.fileHandleForReading.readDataToEndOfFile()
+                    _ = drained.wait(timeout: .now() + 5)
                     continuation.resume(returning: CommandOutput(
                         exitCode: finished.terminationStatus,
-                        stdout: String(decoding: stdoutData, as: UTF8.self),
-                        stderr: String(decoding: stderrData, as: UTF8.self)
+                        stdout: String(decoding: stdoutBox.value, as: UTF8.self),
+                        stderr: String(decoding: stderrBox.value, as: UTF8.self)
                     ))
                 }
                 do {
