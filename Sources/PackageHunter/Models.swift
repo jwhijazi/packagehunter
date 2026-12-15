@@ -189,6 +189,13 @@ final class AppModel {
     var checkTask: Task<Void, Never>?
     var updatingUUID: UUID?
     var updateConfirmationUUID: UUID?
+    /// Update-all (S-033) presentation and progress state.
+    var updateAllConfirmation = false
+    var updateAllPendingUUIDs: [UUID] = []
+    var isUpdatingAll = false
+    var updateAllDoneCount = 0
+    var updateAllTotalCount = 0
+    var updateAllTask: Task<Void, Never>?
     var updateFailure: (uuid: UUID, message: String)?
     var updateTask: Task<Void, Never>?
     var removeConfirmationUUID: UUID?

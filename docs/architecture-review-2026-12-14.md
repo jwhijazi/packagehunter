@@ -61,7 +61,7 @@ Plan: revisit at the M4 check-in.
   (types, folder scan, sizes, manifest tree) and passes the deletion
   test — its complexity would spread to every caller if dissolved.
 - New targets (AppCore/AppStore): the two-target shape (Kit + App) is
-  proportionate at this size; revisit if the CLI (S-036) lands.
+  proportionate at this size; revisit if the CLI (S-038) lands.
 - Removing the env test hooks (`APP_FORCE_SCANNING`, `APP_SEARCH`,
   `APP_SORT`): they are the template's snapshot seam and stay.
 

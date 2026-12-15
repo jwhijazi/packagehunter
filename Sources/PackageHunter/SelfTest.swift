@@ -152,6 +152,27 @@ enum SelfTest {
                     model.requestUpdateConfirmation(alphaApp)
                 }
                 check("non-npm apps get no update confirmation", model.updateConfirmationUUID == nil)
+
+                let pendingBefore = model.pendingUpdates(among: apps())
+                check("pending updates are the checked-and-newer npm apps",
+                      pendingBefore.map(\.name) == ["beta"])
+                model.insertScanned(ScannedApp(name: "npm", kind: .npm, path: "/fixture/bin/npm",
+                                                sourceFolder: "/fixture/bin", entryType: .symlink,
+                                                symlinkTarget: "/fixture/lib/node_modules/npm/bin/npm-cli.js",
+                                                version: "10.0.0", isCore: true))
+                let coreNpm = apps().first { $0.name == "npm" }
+                coreNpm?.latestVersion = "11.0.0"
+                try? context.save()
+                check("a core npm app with a newer version is pending too",
+                      model.pendingUpdates(among: apps()).map(\.name) == ["beta", "npm"])
+                if let coreNpm { context.delete(coreNpm); try? context.save() }
+
+                let allBox = CommandBox()
+                await model.performUpdateAll(pending: pendingBefore,
+                                             runner: FakeRunner(box: allBox, output: CommandOutput(exitCode: 0, stdout: "added 1 package", stderr: "")),
+                                             managerPathFor: { _ in "/fixture/bin/npm" })
+                check("update all runs one manager update per pending package",
+                      allBox.commands.map(\.arguments) == [["install", "-g", "beta@latest"]])
             }
 
             model.replaceAll(with: [alpha, beta])

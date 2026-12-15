@@ -46,6 +46,14 @@ struct AppList: View {
         model.visibleApps(from: apps, page: page, searchText: searchText)
     }
 
+    private var pending: [DiscoveredApp] {
+        model.pendingUpdates(among: apps)
+    }
+
+    private var pendingTitle: String {
+        pending.count == 1 ? "Update 1 package?" : "Update \(pending.count) packages?"
+    }
+
     private var trimmedSearch: String {
         searchText.trimmingCharacters(in: .whitespacesAndNewlines)
     }
@@ -77,6 +85,16 @@ struct AppList: View {
                     Button("Clear") { model.sourceFolderFilter = nil }
                 }
                 .accessibilityLabel("Showing only apps from \(folder)")
+            }
+            if model.isUpdatingAll {
+                HStack(spacing: Space.sm) {
+                    ProgressView().controlSize(.small)
+                    Text("Updating… \(model.updateAllDoneCount) of \(model.updateAllTotalCount)")
+                        .foregroundStyle(.secondary)
+                    Spacer(minLength: Space.sm)
+                    Button("Cancel") { model.cancelUpdateAll() }
+                }
+                .padding(.vertical, Space.xs)
             }
             if model.isCheckingUpdates {
                 HStack(spacing: Space.sm) {
@@ -111,6 +129,13 @@ struct AppList: View {
         .searchable(text: $searchText, prompt: "Search")
         .onChange(of: page) { _, _ in pruneSelection() }
         .onChange(of: searchText) { _, _ in pruneSelection() }
+        .confirmationDialog(pendingTitle, isPresented: $model.updateAllConfirmation, titleVisibility: .visible) {
+            Button("Update All") { model.confirmUpdateAll(among: apps) }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text(pending.map { "\($0.name) \($0.version) → \($0.latestVersion)" }.joined(separator: "\n")
+                + "\n\nEach update runs npm install -g <package>@latest.")
+        }
         .overlay {
             if !model.isScanning && visible.isEmpty {
                 if !trimmedSearch.isEmpty {
@@ -184,6 +209,13 @@ struct AppList: View {
                 Button("Check for Updates", systemImage: "arrow.down.circle") { model.checkForUpdates() }
                     .help("Check for updates for npm apps")
                     .disabled(model.isCheckingUpdates || model.isScanning)
+            }
+            ToolbarItem {
+                Button { model.requestUpdateAllConfirmation(among: apps) } label: {
+                    Label(pending.isEmpty ? "Update All" : "Update All (\(pending.count))", systemImage: "arrow.down.circle.fill")
+                }
+                .help(pending.isEmpty ? "No updates available — press Check for Updates first" : "Update \(pending.count) package\(pending.count == 1 ? "" : "s")")
+                .disabled(pending.isEmpty || model.updatingUUID != nil || model.isCheckingUpdates)
             }
             ToolbarItem {
                 Button("Scan Now", systemImage: "arrow.clockwise") { model.scanNow() }

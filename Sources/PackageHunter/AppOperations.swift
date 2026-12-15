@@ -129,6 +129,61 @@ extension AppModel {
         updateTask?.cancel()
     }
 
+    // MARK: - Update All (S-033)
+
+    /// Every found app with a checked, newer latest version, by name.
+    /// Only npm apps carry checked latests today, so only they pend;
+    /// Core npm apps are included (they may update, never remove).
+    func pendingUpdates(among apps: [DiscoveredApp]) -> [DiscoveredApp] {
+        apps.filter(\.updateAvailable)
+            .sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+    }
+
+    func requestUpdateAllConfirmation(among apps: [DiscoveredApp]) {
+        let pending = pendingUpdates(among: apps)
+        guard !pending.isEmpty, updatingUUID == nil, !isUpdatingAll else { return }
+        updateAllPendingUUIDs = pending.map(\.uuid)
+        updateAllConfirmation = true
+    }
+
+    func confirmUpdateAll(among apps: [DiscoveredApp]) {
+        updateAllConfirmation = false
+        let pending = apps.filter { updateAllPendingUUIDs.contains($0.uuid) }
+        guard !pending.isEmpty else { return }
+        updateAllTask = Task { @MainActor in
+            await self.performUpdateAll(pending: pending, runner: ProcessCommandRunner(),
+                                        managerPathFor: { self.managerPath(for: $0) })
+            self.scanNow()
+        }
+    }
+
+    func cancelUpdateAll() {
+        updateAllTask?.cancel()
+    }
+
+    /// Run each pending update in turn through the one-at-a-time
+    /// seam. Sequential on purpose: npm global installs share one
+    /// prefix and must not race. A failure is recorded on that app
+    /// (S-019) and never stops the rest of the batch.
+    func performUpdateAll(pending: [DiscoveredApp], runner: any CommandRunning,
+                          managerPathFor: (DiscoveredApp) -> String?) async {
+        guard !isUpdatingAll else { return }
+        isUpdatingAll = true
+        updateAllDoneCount = 0
+        updateAllTotalCount = pending.count
+        for app in pending {
+            if Task.isCancelled { break }
+            if let managerPath = managerPathFor(app) {
+                _ = await performUpdate(app, runner: runner, managerPath: managerPath)
+            } else {
+                updateFailure = (app.uuid, "Couldn't find npm to update \(app.name).")
+            }
+            updateAllDoneCount += 1
+        }
+        isUpdatingAll = false
+        updateAllTask = nil
+    }
+
     /// Updating always asks first (like removal asks): the button
     /// only arms the confirmation; `confirmUpdate` runs it.
     func requestUpdateConfirmation(_ app: DiscoveredApp) {

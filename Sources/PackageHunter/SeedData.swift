@@ -114,7 +114,12 @@ enum SeedData {
         // seeded with a newer latest version available).
         if ProcessInfo.processInfo.environment["APP_UPDATE_CONFIRM"] == "1" {
             model.updateConfirmationUUID = model.selection
-        } else if ProcessInfo.processInfo.environment["APP_UPDATE_CONFIRM"] == "brew" {
+        }
+        if ProcessInfo.processInfo.environment["APP_UPDATE_ALL_CONFIRM"] == "1" {
+            model.updateAllPendingUUIDs = inserted.filter { $0.updateAvailable }.map(\.uuid)
+            model.updateAllConfirmation = true
+        }
+        if ProcessInfo.processInfo.environment["APP_UPDATE_CONFIRM"] == "brew" {
             model.selection = inserted.first { $0.name == "git" }?.uuid
             model.updateConfirmationUUID = model.selection
         }

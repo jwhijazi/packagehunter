@@ -647,19 +647,57 @@ UX:
 - Access: dialogs are VoiceOver-readable before confirming; Escape
   cancels both
 
+## M6 — Update All
+
+### S-033 Update all pending npm packages in one run
+As the user, I press Update All and every npm app with a newer version
+updates in one confirmed run, instead of one dialog per package.
+Screens: all-light.png (toolbar count, confirmation dialog)
+Depends: S-018, S-019
+Acceptance:
+- [self] The pending list is exactly the found npm apps whose checked
+  latest version is newer (Core npm apps included — they may update),
+  sorted by name; Homebrew apps are not in this run.
+- [self] Against a fake runner, confirming runs one
+  `install -g <pkg>@latest` per pending package, sequentially; one
+  failure is recorded for that package and does not stop the rest.
+- [snap] The toolbar button reads "Update All" disabled when nothing
+  is pending and "Update All (N)" otherwise; the confirmation lists
+  each "name old → new" and the exact command pattern before anything
+  runs ("Update All"/"Cancel").
+- [snap] While running, the list header shows "Updating… <done> of
+  <total>" with Cancel; cancelling stops between packages.
+- [manual] On this Mac: Check for Updates, then Update All — the
+  dialog lists the pending packages, confirming updates each, and the
+  rescan afterwards shows them current.
+Status: done
+
+UX:
+- Flow: toolbar "Update All (N)" -> one confirmation listing every
+  package old → new -> sequential progress in the list header ->
+  rescan; Cancel stops between packages, finished ones stay updated
+- Surface: toolbar button + confirmation dialog over the list (the
+  S-019/S-021 dialog pattern, one dialog for the batch)
+- States: none pending = disabled button with help "No updates
+  available — press Check for Updates first"; a failed package keeps
+  its inline failure in its detail pane (S-019) while the rest finish
+- Words: "Update All (N)", dialog "Update N packages?", buttons
+  "Update All" / "Cancel", progress "Updating… <done> of <total>"
+- Access: the dialog lists every package for VoiceOver before
+  confirming; Escape cancels without running anything
+
 ## Later
 
-- S-032 Manage Swift source packages: folder size, `Package.swift`
+- S-034 Manage Swift source packages: folder size, `Package.swift`
   versions and dependencies, update = `git pull`, remove = delete folder.
-- S-033 Update All: run every pending npm update with one progress list.
-- S-034 Health findings: broken symlinks, orphaned bin links, and the
+- S-035 Health findings: broken symlinks, orphaned bin links, and the
   same command shadowing itself in several PATH folders.
-- S-035 Include `/Applications` and `~/Applications` app bundles on their
+- S-036 Include `/Applications` and `~/Applications` app bundles on their
   own "Apps" page, kept apart from found commands.
-- S-036 Menu-bar quick search panel with a global shortcut.
-- S-037 CLI: `packagehunter list/search/path` for scripts and agents.
-- S-038 Custom scan folders, added in Settings.
-- S-039 Open-source release: final name and bundle ID, notarized DMG,
+- S-037 Menu-bar quick search panel with a global shortcut.
+- S-038 CLI: `packagehunter list/search/path` for scripts and agents.
+- S-039 Custom scan folders, added in Settings.
+- S-040 Open-source release: final name and bundle ID, notarized DMG,
   README with screenshots.
 
 ## Dropped
