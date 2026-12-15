@@ -726,12 +726,42 @@ UX:
 - Access: headers are section titles in VoiceOver order; every row is
   a button or a selectable row with the app/path in its label
 
+## M8 — Applications
+
+### S-036 Include /Applications apps on their own page
+As the user, I see every `.app` bundle in `/Applications` and
+`~/Applications` on an Apps page — kept apart from the found commands
+in All Apps — with its version and true bulk on disk.
+Screens: apps-light.png, apps-dark.png (seeded Safari)
+Depends: S-010, S-015, S-016
+Acceptance:
+- [unit] A `.app` bundle (or a symlink to one) in an Applications
+  folder classifies Kind App, Entry Type App Bundle, with Version
+  from its `Info.plist` (`CFBundleShortVersionString`, falling back
+  to `CFBundleVersion`) and Size on Disk from the whole bundle.
+- [unit] Apple system locations (`/System/Applications`,
+  `/System/Library/CoreServices`) are not scanned, mirroring the
+  system-bin exclusion in S-002.
+- [self] The Apps page lists only Kind App, and All Apps excludes it;
+  search and sorting apply within the page as elsewhere.
+- [snap] Sidebar gains "Apps"; rows read Kind "App" with version in
+  the detail pane; an empty Apps page reads "No Apps Found".
+Status: done
+
+UX:
+- Flow: sidebar Apps -> bundles list -> select one -> detail with
+  version/size; Reveal/Copy/Favorite work as elsewhere; no Update or
+  Remove is offered for App kind in this milestone
+- Surface: sidebar page (S-010's pattern), Kind label "App"
+- States: empty "No Apps Found" + Scan Now (same words as All Apps,
+  computed from the page, not duplicated per kind)
+- Words: page "Apps", Kind "App"
+- Access: VoiceOver reads "Safari, App, version 18.0"
+
 ## Later
 
 - S-034 Manage Swift source packages: folder size, `Package.swift`
   versions and dependencies, update = `git pull`, remove = delete folder.
-- S-036 Include `/Applications` and `~/Applications` app bundles on their
-  own "Apps" page, kept apart from found commands.
 - S-037 Menu-bar quick search panel with a global shortcut.
 - S-038 CLI: `packagehunter list/search/path` for scripts and agents.
 - S-039 Custom scan folders, added in Settings.

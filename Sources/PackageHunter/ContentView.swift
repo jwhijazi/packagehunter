@@ -61,7 +61,7 @@ struct AppList: View {
 
     /// "No Apps Found" on All Apps, "No npm Apps Found" on a Kind page.
     private var emptyTitle: String {
-        page == .all ? "No Apps Found" : "No \(page.title) Apps Found"
+        page == .all || page == .apps ? "No Apps Found" : "No \(page.title) Apps Found"
     }
 
     /// Health findings (S-035), search-filtered like the normal list.

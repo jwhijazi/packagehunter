@@ -93,7 +93,7 @@ extension AppModel {
         switch app.appKind {
         case .npm: return ManagerCommands.resolveNPM(home: home, sourceFolder: app.sourceFolder)
         case .brew: return ManagerCommands.resolveBrew(home: home, sourceFolder: app.sourceFolder)
-        case .shell, .swift: return nil
+        case .shell, .swift, .app: return nil
         }
     }
 
@@ -249,7 +249,7 @@ extension AppModel {
             if !apps.contains(where: { $0.uuid == app.uuid }) {
                 files.append(app.path)
             }
-        case .shell, .swift:
+        case .shell, .swift, .app:
             return []
         }
         return Array(Set(files)).sorted()

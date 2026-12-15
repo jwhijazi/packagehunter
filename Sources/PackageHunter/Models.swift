@@ -114,13 +114,14 @@ final class DiscoveredApp {
         case .shell: entryKind == .appBundle ? "app.badge" : "terminal"
         case .swift: "swift"
         case .brew: "cup.and.saucer"
+        case .app: "app.badge"
         }
     }
 }
 
 /// The sidebar pages. Snapshot mode walks through every case.
 enum SidebarItem: String, CaseIterable, Identifiable {
-    case all, favorites, npm, shell, swift, brew, health
+    case all, favorites, apps, npm, shell, swift, brew, health
 
     var id: String { rawValue }
 
@@ -131,6 +132,7 @@ enum SidebarItem: String, CaseIterable, Identifiable {
         case .npm: AppKind.npm.label
         case .shell: AppKind.shell.label
         case .swift: AppKind.swift.label
+        case .apps: "Apps"
         case .brew: AppKind.brew.label
         case .health: "Health"
         }
@@ -145,6 +147,7 @@ enum SidebarItem: String, CaseIterable, Identifiable {
         case .swift: "swift"
         case .brew: "cup.and.saucer"
         case .health: "exclamationmark.shield"
+        case .apps: "app.badge"
         }
     }
 
@@ -156,6 +159,7 @@ enum SidebarItem: String, CaseIterable, Identifiable {
         case .shell: .shell
         case .swift: .swift
         case .brew: .brew
+        case .apps: .app
         }
     }
 }
@@ -319,7 +323,11 @@ final class AppModel {
     /// pages, search, and (later) sorting and favorites agree.
     func visibleApps(from apps: [DiscoveredApp], page: SidebarItem, searchText: String) -> [DiscoveredApp] {
         var result = apps
-        if page == .favorites {
+        if page == .all {
+            // GUI bundles live on their own Apps page, kept apart
+            // from the found commands (S-036).
+            result = result.filter { $0.appKind != .app }
+        } else if page == .favorites {
             result = result.filter(\.isStarred)
         } else if let kind = page.kind {
             result = result.filter { $0.appKind == kind }
@@ -447,7 +455,7 @@ final class AppModel {
                 if let folder = ManagerCommands.packageFolder(forPath: target) {
                     discovered.insert(folder)
                 }
-            case .shell, .swift:
+            case .shell, .swift, .app:
                 break
             }
         }

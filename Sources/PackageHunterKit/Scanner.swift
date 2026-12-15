@@ -6,6 +6,7 @@ public enum AppKind: String, Codable, Sendable, CaseIterable {
     case shell
     case swift
     case brew
+    case app
 
     public var label: String {
         switch self {
@@ -13,6 +14,7 @@ public enum AppKind: String, Codable, Sendable, CaseIterable {
         case .shell: "Shell"
         case .swift: "Swift"
         case .brew: "Homebrew"
+        case .app: "App"
         }
     }
 }
@@ -106,10 +108,13 @@ public struct ScanFolder: Sendable, Equatable {
     public var url: URL
     /// Entries here are Swift binaries by definition (e.g. ~/.swiftpm/bin).
     public var isSwiftBin: Bool
+    /// Entries here are GUI app bundles (e.g. /Applications).
+    public var isApplications: Bool
 
-    public init(url: URL, isSwiftBin: Bool = false) {
+    public init(url: URL, isSwiftBin: Bool = false, isApplications: Bool = false) {
         self.url = url
         self.isSwiftBin = isSwiftBin
+        self.isApplications = isApplications
     }
 
     /// The fixed known locations, relative to the home folder. Deliberately
@@ -127,6 +132,11 @@ public struct ScanFolder: Sendable, Equatable {
             ScanFolder(url: homeURL(".volta/bin")),
             ScanFolder(url: homeURL(".bun/bin")),
             ScanFolder(url: homeURL(".swiftpm/bin"), isSwiftBin: true),
+            // GUI bundles live on their own page (S-036); Apple system
+            // locations (/System/Applications, CoreServices) are not
+            // scanned, mirroring the system-bin exclusion.
+            ScanFolder(url: URL(filePath: "/Applications", directoryHint: .isDirectory), isApplications: true),
+            ScanFolder(url: homeURL("Applications"), isApplications: true),
         ]
         // Version-manager installs: fnm and nvm keep one prefix per Node
         // version, each with its own bin folder holding node/npm links.
@@ -191,8 +201,9 @@ public struct FolderScanner: Sendable {
         let values = try? entry.resourceValues(forKeys: [.isSymbolicLinkKey, .isDirectoryKey, .isRegularFileKey])
         let isSymlink = values?.isSymbolicLink ?? false
         let isDirectory = values?.isDirectory ?? false
-        let isAppBundle = entry.pathExtension == "app" && isDirectory
         let resolved = symlinkDestination(of: entry, isSymlink: isSymlink)
+        let resolvedIsDirectory = (try? resolved.resourceValues(forKeys: [.isDirectoryKey]))?.isDirectory == true
+        let isAppBundle = entry.pathExtension == "app" && (isDirectory || resolvedIsDirectory)
 
         if !isAppBundle {
             if isDirectory { return nil }
@@ -207,6 +218,8 @@ public struct FolderScanner: Sendable {
         let kind: AppKind
         if folder.isSwiftBin {
             kind = .swift
+        } else if folder.isApplications && isAppBundle {
+            kind = .app
         } else if brewInfo != nil {
             kind = .brew
         } else if npmPackage != nil {
@@ -234,6 +247,9 @@ public struct FolderScanner: Sendable {
         var formula = ""
 
         switch kind {
+        case .app:
+            version = bundleVersion(at: resolved)
+            sizeBytes = folderSize(resolved)
         case .brew:
             if let brewInfo {
                 formula = brewInfo.formula
@@ -284,6 +300,18 @@ public struct FolderScanner: Sendable {
             isCore: CoreClassifier.isCore(name: name, kind: kind, sourceFolder: folder.url.path, symlinkTarget: symlinkTarget),
             formula: formula
         )
+    }
+
+    /// CFBundleShortVersionString (else CFBundleVersion) from a
+    /// bundle's Info.plist; "—" when unreadable.
+    func bundleVersion(at bundle: URL) -> String {
+        let plist = bundle.appending(path: "Contents/Info.plist")
+        guard let data = try? Data(contentsOf: plist),
+              let object = try? PropertyListSerialization.propertyList(from: data, format: nil),
+              let dictionary = object as? [String: Any] else { return "—" }
+        if let version = dictionary["CFBundleShortVersionString"] as? String, !version.isEmpty { return version }
+        if let version = dictionary["CFBundleVersion"] as? String, !version.isEmpty { return version }
+        return "—"
     }
 
     /// The final path a symlink entry points at, following chains

@@ -57,6 +57,10 @@ enum SeedData {
                 path: "/Users/jalal/bin/git", sourceFolder: "/Users/jalal/bin",
                 entryType: .script, sizeBytes: 512),
             ScannedApp(
+                name: "Safari", kind: .app,
+                path: "/Applications/Safari.app", sourceFolder: "/Applications",
+                entryType: .appBundle, version: "18.2", sizeBytes: 320_000_000),
+            ScannedApp(
                 name: "brew", kind: .shell,
                 path: "/opt/homebrew/bin/brew", sourceFolder: "/opt/homebrew/bin",
                 entryType: .binary, sizeBytes: 9_162, isCore: true),

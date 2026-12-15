@@ -86,6 +86,16 @@ enum SelfTest {
             check("source folder filter lists exactly that folder",
                   model.visibleApps(from: apps(), page: .all, searchText: "").map(\.name) == ["beta"])
             model.sourceFolderFilter = nil
+            model.insertScanned(ScannedApp(name: "Safari", kind: .app, path: "/Applications/Safari.app",
+                                            sourceFolder: "/Applications", entryType: .appBundle,
+                                            version: "18.2", sizeBytes: 320_000_000))
+            check("the Apps page lists only bundles and All Apps excludes them",
+                  model.visibleApps(from: apps(), page: .apps, searchText: "").map(\.name) == ["Safari"]
+                    && !model.visibleApps(from: apps(), page: .all, searchText: "").contains { $0.name == "Safari" })
+            if let safari = apps().first(where: { $0.name == "Safari" }) {
+                context.delete(safari)
+                try? context.save()
+            }
             let previousSort = model.sortOrder
             model.sortOrder = .size
             check("sort by size lists the biggest first",

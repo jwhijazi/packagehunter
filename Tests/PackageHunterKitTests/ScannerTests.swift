@@ -287,6 +287,45 @@ func homebrewClassification() {
     #expect(AppKind.brew.label == "Homebrew")
 }
 
+@Test("Applications folders classify bundles as App kind, sized whole, versioned from Info.plist")
+func applicationsClassification() {
+    let fx = Fixture()
+    defer { fx.cleanup() }
+    let plist = """
+    <?xml version="1.0" encoding="UTF-8"?>
+    <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+    <plist version="1.0"><dict>
+    <key>CFBundleShortVersionString</key><string>3.2.1</string>
+    <key>CFBundleVersion</key><string>99</string>
+    </dict></plist>
+    """
+    fx.write("Applications/Fake.app/Contents/Info.plist", plist)
+    fx.write("Applications/Fake.app/Contents/MacOS/fake", "12345678", executable: true)
+    fx.write("elsewhere/Linked.app/Contents/Info.plist", plist.replacingOccurrences(of: "3.2.1", with: "1.0.0"))
+    fx.write("elsewhere/Linked.app/Contents/MacOS/linked", "1234", executable: true)
+    fx.link("Applications/Linked.app", to: fx.url("elsewhere/Linked.app").path)
+    fx.write("Applications/notes.txt", "not an app")
+
+    let result = FolderScanner(folders: [
+        ScanFolder(url: fx.url("Applications"), isApplications: true),
+    ]).scan()
+    let byName = Dictionary(uniqueKeysWithValues: result.apps.map { ($0.name, $0) })
+
+    #expect(byName["Fake.app"]?.kind == .app)
+    #expect(byName["Fake.app"]?.entryType == .appBundle)
+    #expect(byName["Fake.app"]?.version == "3.2.1")
+    #expect(byName["Fake.app"]?.sizeBytes == Int64(plist.utf8.count + 8))
+    #expect(byName["Linked.app"]?.kind == .app)
+    #expect(byName["Linked.app"]?.version == "1.0.0")
+    #expect(byName["notes.txt"] == nil)
+
+    // The known list includes both Applications folders, no system ones.
+    let known = ScanFolder.knownFolders(home: fx.root).map(\.url.path)
+    #expect(known.contains("/Applications"))
+    #expect(!known.contains("/System/Applications"))
+    #expect(!known.contains("/System/Library/CoreServices/Applications"))
+}
+
 @Test("Known folders include fnm installs, exclude Apple system folders, skip missing ones")
 func knownFolders() {
     let fx = Fixture()
