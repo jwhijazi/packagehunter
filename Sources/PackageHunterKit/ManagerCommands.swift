@@ -74,6 +74,26 @@ public enum ManagerCommands {
         ManagerCommand(executable: brew, arguments: ["uninstall", formula])
     }
 
+    /// Ask brew for one formula's metadata as JSON (its `desc` is the
+    /// summary a Homebrew app shows; fetched lazily on selection,
+    /// since the scan itself never shells out per formula).
+    public static func brewInfoCommand(brew: String, formula: String) -> ManagerCommand {
+        ManagerCommand(executable: brew, arguments: ["info", "--json=v2", formula])
+    }
+
+    /// The `desc` of the first formula in a `brew info --json=v2`
+    /// document, or nil when absent/empty.
+    public static func parseBrewInfoDescription(_ data: Data) -> String? {
+        struct Document: Decodable {
+            struct Formula: Decodable { var desc: String? }
+            var formulae: [Formula]
+        }
+        guard let document = try? JSONDecoder().decode(Document.self, from: data),
+              let desc = document.formulae.first?.desc?.trimmingCharacters(in: .whitespaces),
+              !desc.isEmpty else { return nil }
+        return desc
+    }
+
     /// Which installed formulae depend on this one — the Used By
     /// warning shown before a brew removal is confirmed.
     public static func brewUses(brew: String, formula: String) -> ManagerCommand {

@@ -73,12 +73,15 @@ public struct ScannedApp: Codable, Sendable, Equatable {
     /// Only meaningful on views built from stored apps (quick-search
     /// ranking); the scanner itself never stars anything.
     public var isStarred: Bool
+    /// A one-paragraph, publisher-written summary when one can be
+    /// found locally (manifest, README, script header). Empty = none.
+    public var summary: String
 
     public init(name: String, kind: AppKind, path: String, sourceFolder: String,
                 entryType: EntryType, symlinkTarget: String = "", version: String = "—",
                 sizeBytes: Int64 = 0, dependencies: [DependencyNode] = [],
                 runtimeRequirement: String = "", isCore: Bool = false, formula: String = "",
-                isGitRepo: Bool = false, isStarred: Bool = false) {
+                isGitRepo: Bool = false, isStarred: Bool = false, summary: String = "") {
         self.name = name
         self.kind = kind
         self.path = path
@@ -93,6 +96,7 @@ public struct ScannedApp: Codable, Sendable, Equatable {
         self.formula = formula
         self.isGitRepo = isGitRepo
         self.isStarred = isStarred
+        self.summary = summary
     }
 }
 
@@ -299,7 +303,8 @@ public struct FolderScanner: Sendable {
             dependencies: dependencies,
             isCore: CoreClassifier.isCore(name: name, kind: .swiftPackage,
                                           sourceFolder: dir.deletingLastPathComponent().path, symlinkTarget: ""),
-            isGitRepo: isGit
+            isGitRepo: isGit,
+            summary: readmeSummary(in: dir)
         )
     }
 
@@ -376,6 +381,7 @@ public struct FolderScanner: Sendable {
 
         var name = ItemTitle.clean(entry.lastPathComponent)
         var version = "—"
+        var summary = ""
         var sizeBytes: Int64 = 0
         var dependencies: [DependencyNode] = []
         var runtimeRequirement = ""
@@ -400,6 +406,7 @@ public struct FolderScanner: Sendable {
                     sizeBytes = folderSize(npmPackage.folder)
                     if let manifest = readManifest(npmPackage.folder) {
                         if let v = manifest.version, !v.isEmpty { version = v }
+                        if let d = manifest.description, !d.isEmpty { summary = d }
                         dependencies = dependencyTree(of: npmPackage.folder, manifest: manifest,
                                                       ancestors: [npmPackage.folder.standardizedFileURL], depth: 0)
                         runtimeRequirement = enginesRequirement(manifest)
@@ -435,7 +442,10 @@ public struct FolderScanner: Sendable {
             dependencies: dependencies,
             runtimeRequirement: runtimeRequirement,
             isCore: CoreClassifier.isCore(name: name, kind: kind, sourceFolder: folder.url.path, symlinkTarget: symlinkTarget),
-            formula: formula
+            formula: formula,
+            isStarred: false,
+            summary: summaryAfterScan(kind: kind, entryType: entryType, entry: entry,
+                                      packageFolder: npmPackage?.folder, summary: summary)
         )
     }
 
@@ -525,9 +535,45 @@ public struct FolderScanner: Sendable {
 
     // MARK: - Manifests and the dependency tree (S-016, S-017)
 
+    /// Summary not from the manifest: the package README's first
+    /// meaningful paragraph (npm fallback and Swift packages), or a
+    /// script's leading header comments.
+    private func readmeSummary(in dir: URL) -> String {
+        for name in ["README.md", "readme.md", "README.markdown", "README"] {
+            let url = dir.appending(path: name)
+            if let text = try? String(contentsOf: url, encoding: .utf8) {
+                let summary = SummaryExtractor.firstMeaningfulParagraph(in: text)
+                if !summary.isEmpty { return summary }
+            }
+        }
+        return ""
+    }
+
+    private func scriptSummary(at url: URL) -> String {
+        guard let handle = try? FileHandle(forReadingFrom: url) else { return "" }
+        defer { try? handle.close() }
+        guard let data = try? handle.read(upToCount: 4096), !data.isEmpty else { return "" }
+        return SummaryExtractor.scriptHeaderSummary(in: String(decoding: data, as: UTF8.self))
+    }
+
+    private func summaryAfterScan(kind: AppKind, entryType: EntryType, entry: URL,
+                                  packageFolder: URL?, summary: String) -> String {
+        if !summary.isEmpty { return summary }
+        switch kind {
+        case .npm:
+            if let packageFolder { return readmeSummary(in: packageFolder) }
+        case .shell where entryType == .script:
+            return scriptSummary(at: entry)
+        default:
+            break
+        }
+        return ""
+    }
+
     struct Manifest: Decodable {
         var name: String?
         var version: String?
+        var description: String?
         var dependencies: [String: String]?
         var engines: [String: String]?
     }
