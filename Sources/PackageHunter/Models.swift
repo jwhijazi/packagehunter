@@ -217,6 +217,33 @@ final class AppModel {
     var updateAllDoneCount = 0
     var updateAllTotalCount = 0
     var updateAllTask: Task<Void, Never>?
+    /// User-added scan folders (S-039), persisted as JSON in
+    /// defaults. Test/snapshot stores never write the real list.
+    var customFolders: [String] = AppModel.loadCustomFolders() {
+        didSet {
+            if !Store.isOverridden,
+               let data = try? JSONEncoder().encode(customFolders) {
+                UserDefaults.standard.set(data, forKey: "scan.customFolders")
+            }
+        }
+    }
+
+    private static func loadCustomFolders() -> [String] {
+        guard let data = UserDefaults.standard.data(forKey: "scan.customFolders"),
+              let folders = try? JSONDecoder().decode([String].self, from: data) else { return [] }
+        return folders
+    }
+
+    func addCustomFolder(_ path: String) {
+        let normalized = URL(filePath: path).standardizedFileURL.path
+        guard !customFolders.contains(normalized) else { return }
+        customFolders.append(normalized)
+    }
+
+    func removeCustomFolder(_ path: String) {
+        customFolders.removeAll { $0 == path }
+    }
+
     /// Installed package dirs with no discovered command (S-035),
     /// recomputed on launch and after every scan.
     var unlinkedPackagePaths: [String] = []
@@ -270,7 +297,7 @@ final class AppModel {
         scannedCount = 0
         scanErrorLines = []
         let home = URL(filePath: NSHomeDirectory(), directoryHint: .isDirectory)
-        let folders = ScanFolder.knownFolders(home: home)
+        let folders = ScanFolder.knownFolders(home: home, customFolders: customFolders)
         Task { @MainActor in
             let result = await Task.detached(priority: .userInitiated) { [folders] in
                 FolderScanner(folders: folders).scan { count in
@@ -467,7 +494,7 @@ final class AppModel {
             }
         }
         unlinkedPackagePaths = HealthFindings.unlinkedPackagePaths(
-            knownFolders: ScanFolder.knownFolders(home: URL(filePath: NSHomeDirectory())),
+            knownFolders: ScanFolder.knownFolders(home: URL(filePath: NSHomeDirectory()), customFolders: customFolders),
             discoveredPackageFolders: discovered
         )
     }

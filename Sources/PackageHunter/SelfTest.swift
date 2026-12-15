@@ -106,6 +106,16 @@ enum SelfTest {
             let restored = AppModel(container: model.container)
             check("the sort choice survives a relaunch", restored.sortOrder == .kind)
             model.sortOrder = previousSort
+            model.addCustomFolder("/tmp/ph-custom/")
+            model.addCustomFolder("/tmp/ph-custom")
+            check("adding a custom folder twice keeps one entry",
+                  model.customFolders.filter { $0 == "/tmp/ph-custom" }.count == 1)
+            UserDefaults.standard.set(try! JSONEncoder().encode(["/tmp/ph-custom"]), forKey: "scan.customFolders")
+            let restoredFolders = AppModel(container: model.container)
+            check("custom folders survive a relaunch", restoredFolders.customFolders == ["/tmp/ph-custom"])
+            UserDefaults.standard.removeObject(forKey: "scan.customFolders")
+            model.removeCustomFolder("/tmp/ph-custom")
+            check("removing a custom folder stops it lingering", !model.customFolders.contains("/tmp/ph-custom"))
             check("versions and sizes survive the store",
                   apps().first { $0.name == "beta" }?.version == "1.0.0"
                     && apps().first { $0.name == "beta" }?.sizeBytes == 20

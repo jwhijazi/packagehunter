@@ -392,6 +392,10 @@ func knownFolders() {
     // contentsOfDirectory canonicalizes /var to /private/var, so compare suffixes.
     #expect(paths.contains { $0.hasSuffix(".local/share/fnm/node-versions/v22.0.0/installation/bin") })
     #expect(folders.first { $0.isSwiftBin }?.url.path.hasSuffix(".swiftpm/bin") == true)
+    // Custom folders join as both bin folders and package roots.
+    let withCustom = ScanFolder.knownFolders(home: fx.root, customFolders: ["/tmp/my-tools"])
+    #expect(withCustom.contains { $0.url.path == "/tmp/my-tools" && !$0.isPackageRoot && !$0.isSwiftBin })
+    #expect(withCustom.contains { $0.url.path == "/tmp/my-tools" && $0.isPackageRoot })
     for system in ["/usr/bin", "/bin", "/usr/sbin", "/sbin"] {
         #expect(!paths.contains(system))
     }

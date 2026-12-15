@@ -801,10 +801,47 @@ UX:
 - Access: VoiceOver reads "swift-argument-parser, Swift Package,
   version 1.7.0"
 
+## M10 — Custom Folders
+
+### S-039 Custom scan folders in Settings
+As the user, I add my own folders in Settings and PackageHunter scans
+them too — for commands in them and for Swift packages under them —
+so installs outside the built-in locations still show up.
+Screens: settings-folders-light.png, settings-folders-dark.png
+Depends: S-002, S-034
+Acceptance:
+- [unit] Custom folders join the known list as both bin folders and
+  package roots; a custom folder that duplicates a built-in path
+  never duplicates findings (path dedupe as in S-002).
+- [self] Adding a folder persists it (survives relaunch), adding the
+  same path twice keeps one entry, and removing it stops future scans
+  from using it; test and snapshot runs never write the real list.
+- [snap] Settings gains a "Folders" tab listing each custom folder
+  with a remove button and an "Add Folder…" picker; with none added
+  it reads "No custom folders." and explains what they are for.
+- [manual] Add a folder holding a script, rescan, and the script
+  appears in All Apps; remove the folder, rescan, and it is gone.
+Status: done
+
+UX:
+- Flow: Settings (⌘,) -> Folders tab -> "Add Folder…" -> choose a
+  folder in the picker -> row appears -> next Scan Now includes it;
+  trash button on a row removes it from the list (nothing on disk is
+  touched)
+- Surface: Settings tab with one grouped Form (S-011's Settings
+  pattern); the folder picker is the system open panel
+- States: empty "No custom folders." plus one explanatory line;
+  rows truncate long paths in the middle with the full path in a
+  tooltip
+- Words: tab "Folders", button "Add Folder…", remove tooltip
+  "Remove folder from the list", help line "PackageHunter also
+  scans these folders for commands and Swift packages."
+- Access: every row's remove button carries a full label including
+  the path; the list is keyboard navigable in the Settings window
+
 ## Later
 - S-037 Menu-bar quick search panel with a global shortcut.
 - S-038 CLI: `packagehunter list/search/path` for scripts and agents.
-- S-039 Custom scan folders, added in Settings.
 - S-040 Open-source release: final name and bundle ID, notarized DMG,
   README with screenshots. Preceded by a full `mac-design` audit pass
   over every page in light and dark (the postponed design milestone);

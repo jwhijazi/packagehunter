@@ -138,7 +138,7 @@ public struct ScanFolder: Sendable, Equatable {
     /// never the process PATH: a Finder-launched app inherits no shell PATH
     /// (no fnm entries), so it must find these folders itself. Apple system
     /// folders (/usr/bin, /bin, /usr/sbin, /sbin, /System) are not scanned.
-    public static func knownFolders(home: URL) -> [ScanFolder] {
+    public static func knownFolders(home: URL, customFolders: [String] = []) -> [ScanFolder] {
         func homeURL(_ path: String) -> URL { home.appending(path: path, directoryHint: .isDirectory) }
         var folders: [ScanFolder] = [
             ScanFolder(url: URL(filePath: "/opt/homebrew/bin", directoryHint: .isDirectory)),
@@ -174,6 +174,14 @@ public struct ScanFolder: Sendable, Equatable {
                     }
                 }
             }
+        }
+        // User-added folders (S-039) count both ways: commands in
+        // them, and Swift packages under them. Duplicates of built-in
+        // paths are harmless — the scanner dedupes by path.
+        for path in customFolders {
+            let url = URL(filePath: path, directoryHint: .isDirectory)
+            folders.append(ScanFolder(url: url))
+            folders.append(ScanFolder(url: url, isPackageRoot: true))
         }
         return folders
     }
