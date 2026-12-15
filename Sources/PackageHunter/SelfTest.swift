@@ -193,6 +193,14 @@ enum SelfTest {
                                              managerPathFor: { _ in "/fixture/bin/npm" })
                 check("update all runs one manager update per pending package",
                       allBox.commands.map(\.arguments) == [["install", "-g", "beta@latest"]])
+                model.openQuickSearchResult(betaApp)
+                check("opening a result selects it on its Kind page",
+                      model.selection == betaApp.uuid && model.sidebar == .npm)
+                if let alphaApp = apps().first(where: { $0.name == "alpha" }) {
+                    model.openQuickSearchResult(alphaApp)
+                    check("opening a shell result lands on the Shell page",
+                          model.selection == alphaApp.uuid && model.sidebar == .shell)
+                }
             }
 
             model.replaceAll(with: [alpha, beta])

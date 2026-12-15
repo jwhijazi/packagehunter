@@ -22,6 +22,7 @@ struct PackageHunterApp: App {
         Window("PackageHunter", id: "main") {
             ContentView()
                 .environment(model)
+                .onAppear { delegate.attach(model: model) }
                 .themed()
                 .overlay { if GridOverlay.enabled { GridOverlay() } }
                 .frame(minWidth: 760, minHeight: 480)
@@ -33,6 +34,7 @@ struct PackageHunterApp: App {
             SidebarCommands()
             ToolbarCommands()
             CommandGroup(replacing: .newItem) {
+                Button("Quick Search") { model.quickSearchToggle?() }
                 Button("Scan Now") { model.scanNow() }
                     .keyboardShortcut("r", modifiers: [.command])
             }
@@ -47,11 +49,130 @@ struct PackageHunterApp: App {
     }
 }
 
+final class QuickSearchPanel: NSPanel {
+    override var canBecomeKey: Bool { true }
+}
+
 final class AppDelegate: NSObject, NSApplicationDelegate {
+    private var appModel: AppModel?
+    private var statusItem: NSStatusItem?
+    private var quickSearchPanel: QuickSearchPanel?
+    private var globalHotKey: GlobalHotKey?
+
+    /// Wire the model to the menu-bar item, panel, and global
+    /// shortcut (S-037). Called once when the main window appears.
+    func attach(model: AppModel) {
+        guard appModel == nil else { return }
+        appModel = model
+        model.onQuickSearchOpenMain = { [weak self] in
+            self?.closePanel()
+            NSApp.activate(ignoringOtherApps: true)
+            self?.frontMainWindow()
+        }
+        model.onQuickSearchClose = { [weak self] in self?.closePanel() }
+        model.quickSearchToggle = { [weak self] in self?.togglePanel() }
+        syncStatusItem()
+        // Option-Command-F, from any app. No permission needed.
+        globalHotKey = GlobalHotKey(keyCode: 3, modifiers: UInt32(256 | 2048)) { [weak self] in
+            self?.togglePanel()
+        }
+    }
+
+    private func syncStatusItem() {
+        guard let model = appModel else { return }
+        if model.showMenuBarItem {
+            guard statusItem == nil else { return }
+            let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
+            item.button?.image = NSImage(systemSymbolName: "magnifyingglass", accessibilityDescription: "Quick Search")
+            item.button?.action = #selector(togglePanelFromStatusItem)
+            item.button?.target = self
+            statusItem = item
+        } else if let item = statusItem {
+            NSStatusBar.system.removeStatusItem(item)
+            statusItem = nil
+            closePanel()
+        }
+    }
+
+    @objc private func togglePanelFromStatusItem() {
+        togglePanel()
+    }
+
+    func togglePanel() {
+        guard let panel = quickSearchPanel else {
+            showPanel()
+            return
+        }
+        if panel.isVisible { closePanel() } else { showPanel() }
+    }
+
+    private func closePanel() {
+        quickSearchPanel?.orderOut(nil)
+    }
+
+    private func showPanel() {
+        guard let model = appModel else { return }
+        let panel = quickSearchPanel ?? makePanel(model: model)
+        quickSearchPanel = panel
+        positionPanel(panel)
+        panel.makeKeyAndOrderFront(nil)
+    }
+
+    private func makePanel(model: AppModel) -> QuickSearchPanel {
+        let hosting = NSHostingController(rootView: QuickSearchView().environment(model).modelContainer(model.container))
+        hosting.sizingOptions = [.preferredContentSize]
+        let panel = QuickSearchPanel(
+            contentRect: NSRect(x: 0, y: 0, width: 360, height: 420),
+            styleMask: [.nonactivatingPanel], backing: .buffered, defer: false)
+        panel.contentViewController = hosting
+        panel.isFloatingPanel = true
+        panel.level = NSWindow.Level.floating
+        panel.collectionBehavior = NSWindow.CollectionBehavior.canJoinAllSpaces
+        panel.hasShadow = true
+        panel.isMovable = false
+        panel.backgroundColor = NSColor.clear
+        panel.isOpaque = false
+        panel.hidesOnDeactivate = false
+        NotificationCenter.default.addObserver(
+            forName: NSWindow.didResignKeyNotification, object: panel, queue: .main
+        ) { [weak panel] _ in
+            // queue is .main, so this runs on the main actor.
+            MainActor.assumeIsolated { panel?.orderOut(nil) }
+        }
+        return panel
+    }
+
+    private func positionPanel(_ panel: QuickSearchPanel) {
+        let height = min(panel.contentViewController?.view.fittingSize.height ?? 420, 520)
+        panel.setContentSize(NSSize(width: 360, height: height))
+        guard let buttonWindow = statusItem?.button?.window else {
+            panel.center()
+            return
+        }
+        let buttonFrame = buttonWindow.frame
+        let screen = NSScreen.screens.first { $0.frame.contains(buttonFrame.origin) } ?? NSScreen.main
+        let visible = screen?.visibleFrame ?? buttonFrame
+        var x = buttonFrame.minX + (buttonFrame.width - 360) / 2
+        x = min(max(x, visible.minX + 8), visible.maxX - 360 - 8)
+        let y = buttonFrame.minY - height - 8
+        panel.setFrameOrigin(NSPoint(x: x, y: y))
+    }
+
+    private func frontMainWindow() {
+        let main = NSApp.windows.first { $0.title == "PackageHunter" && $0.canBecomeMain }
+            ?? NSApp.windows.first { $0.canBecomeMain }
+        main?.makeKeyAndOrderFront(nil)
+    }
+
     func applicationDidFinishLaunching(_ notification: Notification) {
         // Started from a terminal, the process is not a foreground app yet.
         NSApp.setActivationPolicy(.regular)
         NSApp.activate()
+        NotificationCenter.default.addObserver(
+            forName: .packageHunterMenuBarVisibility, object: nil, queue: .main
+        ) { [weak self] _ in
+            Task { @MainActor in self?.syncStatusItem() }
+        }
     }
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }

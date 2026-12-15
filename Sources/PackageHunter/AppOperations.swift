@@ -72,6 +72,41 @@ extension AppModel {
         checkTask = nil
     }
 
+    // MARK: - Quick search (S-037)
+
+    func quickSearchResults(query: String, among apps: [DiscoveredApp]) -> [DiscoveredApp] {
+        let ranked = QuickSearch.ranked(query: query, among: apps.map(\.scannedView))
+        let byPath = Dictionary(apps.map { ($0.path, $0) }, uniquingKeysWith: { first, _ in first })
+        return ranked.compactMap { byPath[$0.path] }
+    }
+
+    /// Jump from the quick-search panel into the main window with
+    /// this app selected on its Kind page.
+    func openQuickSearchResult(_ app: DiscoveredApp) {
+        selection = app.uuid
+        sidebar = Self.sidebarPage(for: app.appKind)
+        onQuickSearchOpenMain?()
+    }
+
+    func openMainWindowFromQuickSearch() {
+        onQuickSearchOpenMain?()
+    }
+
+    func closeQuickSearch() {
+        onQuickSearchClose?()
+    }
+
+    static func sidebarPage(for kind: AppKind) -> SidebarItem {
+        switch kind {
+        case .npm: .npm
+        case .shell: .shell
+        case .swift: .swift
+        case .brew: .brew
+        case .app: .apps
+        case .swiftPackage: .swiftpackages
+        }
+    }
+
     // MARK: - Used By (S-020)
 
     /// The found apps whose dependency tree contains `app`, sorted by

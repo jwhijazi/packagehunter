@@ -3,6 +3,12 @@ import Foundation
 import SwiftData
 import PackageHunterKit
 
+extension Notification.Name {
+    /// Posted when the menu-bar item visibility setting changes; the
+    /// app delegate syncs the status item to it.
+    static let packageHunterMenuBarVisibility = Notification.Name("packageHunterMenuBarVisibility")
+}
+
 /// One installed thing PackageHunter found on this Mac. The scanner
 /// (PackageHunterKit) rebuilds these rows on every scan; PackageHunter
 /// itself only adds what the user does here (currently: nothing but the
@@ -103,7 +109,7 @@ final class DiscoveredApp {
         ScannedApp(name: name, kind: appKind, path: path, sourceFolder: sourceFolder,
                    entryType: entryKind, symlinkTarget: symlinkTarget, version: version,
                    sizeBytes: sizeBytes, runtimeRequirement: runtimeRequirement,
-                   isCore: isCore, formula: formula, isGitRepo: isGitRepo)
+                   isCore: isCore, formula: formula, isGitRepo: isGitRepo, isStarred: isStarred)
     }
 
     var isBrokenSymlink: Bool {
@@ -243,6 +249,18 @@ final class AppModel {
     func removeCustomFolder(_ path: String) {
         customFolders.removeAll { $0 == path }
     }
+
+    /// Whether the menu-bar item shows (S-037). The delegate owns the
+    /// actual status item and panel; these callbacks are its bridge.
+    var showMenuBarItem: Bool = UserDefaults.standard.object(forKey: "menubar.show") as? Bool ?? true {
+        didSet {
+            UserDefaults.standard.set(showMenuBarItem, forKey: "menubar.show")
+            NotificationCenter.default.post(name: .packageHunterMenuBarVisibility, object: self)
+        }
+    }
+    var onQuickSearchOpenMain: (() -> Void)?
+    var onQuickSearchClose: (() -> Void)?
+    var quickSearchToggle: (() -> Void)?
 
     /// Installed package dirs with no discovered command (S-035),
     /// recomputed on launch and after every scan.

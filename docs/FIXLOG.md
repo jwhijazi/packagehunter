@@ -2,6 +2,19 @@
 
 Symptom, cause, fix — and the rule to carry forward.
 
+## Quick-search panel empty, then stale query (2026-12-15, M11)
+
+- Symptom: panel opened but showed "No results" for `uuid`; after
+  fixing that, reopening kept the old query ("uuiduuid").
+- Cause: the panel's `NSHostingView` never received `.modelContainer`,
+  so its `@Query` saw zero apps; and the hosted view's `@State`
+  survives the panel being hidden, so the query persisted.
+- Fix: inject `modelContainer` alongside `environment(model)` when
+  creating the panel hosting controller; reset the query on appear.
+- Rule: every hosted SwiftUI view needs the full environment the
+  main scene gets (model *and* container), and reusable panels must
+  reset transient search state on appear.
+
 ## Update button shown after a successful update (2026-12-14, M4)
 
 - Symptom: after updating `uuid` to 14.0.3, the detail pane still

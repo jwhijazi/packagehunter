@@ -108,11 +108,12 @@ struct FoldersSettings: View {
 }
 
 struct GeneralSettings: View {
-    @AppStorage("confirmDelete") private var confirmDelete = true
+    @Environment(AppModel.self) private var model
 
     var body: some View {
-        Section("Items") {
-            Toggle("Ask before deleting items", isOn: $confirmDelete)
+        @Bindable var model = model
+        Section("Menu Bar") {
+            Toggle("Show in menu bar", isOn: $model.showMenuBarItem)
         }
     }
 }

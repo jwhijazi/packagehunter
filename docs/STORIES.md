@@ -839,8 +839,48 @@ UX:
 - Access: every row's remove button carries a full label including
   the path; the list is keyboard navigable in the Settings window
 
+## M11 — Menu Bar Quick Search
+
+### S-037 Quick search from the menu bar, anywhere
+As the user, I press ⌥⌘F in any app, type a name, and jump straight
+to that app in PackageHunter — without first switching to it.
+Screens: panel (manual visual check; panels are not in snapshot mode)
+Depends: S-009
+Acceptance:
+- [unit] Ranking puts name prefix matches first, then name contains,
+  then path contains; favorites lead within a tier; at most 8
+  results; an empty query suggests favorites first.
+- [self] Opening a result selects it and switches the sidebar to its
+  Kind page (npm → npm, bundle → Apps, package → Swift Packages).
+- [snap] The main window gains no changes except a "Quick Search"
+  menu item and a Settings toggle; the panel itself is verified
+  manually below.
+- [manual] From another app (e.g. Finder or a terminal): ⌥⌘F opens
+  the panel under the menu bar with the search field focused;
+  typing filters live, ↑/↓ move, Return opens the app selected in
+  the main window and brings it front, Escape and clicking away
+  dismiss. The menu-bar item toggles the panel by click too, and
+  Settings → General → "Show in menu bar" hides it entirely.
+Status: done
+
+UX:
+- Flow: ⌥⌘F (Carbon hotkey, no permission) or menu-bar click ->
+  panel opens under the menu bar, field focused -> type -> ↑/↓ +
+  Return (or click) -> main window front with the app selected ->
+  panel closes; Escape/click-away dismisses without opening anything
+- Surface: nonactivating floating panel (Spotlight-style: the other
+  app stays front until you open a result); one modal-free surface,
+  never over the main window's own dialogs
+- States: empty query shows favorites first; no matches reads
+  "No results for “<text>”"; results cap at 8 rows
+- Words: field prompt "Search apps and packages", footer "Open
+  PackageHunter", "Quit PackageHunter"; Settings toggle "Show in
+  menu bar"
+- Access: the whole flow is keyboard-only (focus starts in the
+  field, arrows move, Return opens, Escape closes); VoiceOver reads
+  result name, Kind, and path
+
 ## Later
-- S-037 Menu-bar quick search panel with a global shortcut.
 - S-038 CLI: `packagehunter list/search/path` for scripts and agents.
 - S-040 Open-source release: final name and bundle ID, notarized DMG,
   README with screenshots. Preceded by a full `mac-design` audit pass
