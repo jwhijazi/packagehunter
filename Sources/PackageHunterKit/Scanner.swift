@@ -70,12 +70,15 @@ public struct ScannedApp: Codable, Sendable, Equatable {
     /// True when the package folder is a git working tree (S-034
     /// updates run `git pull` there); false for plain folders.
     public var isGitRepo: Bool
+    /// Only meaningful on views built from stored apps (quick-search
+    /// ranking); the scanner itself never stars anything.
+    public var isStarred: Bool
 
     public init(name: String, kind: AppKind, path: String, sourceFolder: String,
                 entryType: EntryType, symlinkTarget: String = "", version: String = "—",
                 sizeBytes: Int64 = 0, dependencies: [DependencyNode] = [],
                 runtimeRequirement: String = "", isCore: Bool = false, formula: String = "",
-                isGitRepo: Bool = false) {
+                isGitRepo: Bool = false, isStarred: Bool = false) {
         self.name = name
         self.kind = kind
         self.path = path
@@ -89,6 +92,7 @@ public struct ScannedApp: Codable, Sendable, Equatable {
         self.isCore = isCore
         self.formula = formula
         self.isGitRepo = isGitRepo
+        self.isStarred = isStarred
     }
 }
 
