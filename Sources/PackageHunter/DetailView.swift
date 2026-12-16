@@ -103,7 +103,7 @@ struct AppDetail: View {
                     }
                     if !app.license.isEmpty {
                         LabeledContent("License") {
-                            copyable(app.license, key: fieldKey("license", app))
+                            Text(app.license).textSelection(.enabled)
                         }
                     }
                     if !app.tap.isEmpty {
@@ -113,9 +113,8 @@ struct AppDetail: View {
                     }
                     if let installedAt = app.installedAt {
                         LabeledContent("Installed") {
-                            copyable(installedAt.formatted(date: .abbreviated, time: .shortened),
-                                     display: installedAt.formatted(date: .abbreviated, time: .shortened),
-                                     key: fieldKey("installedAt", app))
+                            Text(installedAt.formatted(date: .abbreviated, time: .shortened))
+                                .textSelection(.enabled)
                         }
                     }
                     if app.appKind == .brew && app.brewDepsFetched {
@@ -128,15 +127,15 @@ struct AppDetail: View {
                     }
                     LabeledContent("Size on Disk") {
                         if app.sizeBytes > 0 {
-                            let text = ByteCountFormatter.string(fromByteCount: app.sizeBytes, countStyle: .file)
-                            copyable(text, key: fieldKey("size", app))
+                            Text(ByteCountFormatter.string(fromByteCount: app.sizeBytes, countStyle: .file))
+                                .textSelection(.enabled)
                         } else {
                             Text("—").help("Size couldn't be read")
                         }
                     }
                     if !app.runtimeRequirement.isEmpty {
                         LabeledContent("Needs") {
-                            copyable(app.runtimeRequirement, key: fieldKey("needs", app))
+                            Text(app.runtimeRequirement).textSelection(.enabled)
                         }
                     }
                     if !app.executablePaths.isEmpty {
