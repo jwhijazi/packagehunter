@@ -193,6 +193,14 @@ final class DiscoveredApp {
                    service: service, repositoryURL: repositoryURL)
     }
 
+    /// The browsable homepage: the published homepage, else the
+    /// source repository (Swift packages, npm fallback) (S-049).
+    var homepageURL: URL? {
+        let text = homepage.isEmpty ? repositoryURL : homepage
+        guard !text.isEmpty else { return nil }
+        return URL(string: text)
+    }
+
     var isBrokenSymlink: Bool {
         entryKind == .symlink && !symlinkTarget.isEmpty
             && !FileManager.default.fileExists(atPath: symlinkTarget)
@@ -904,6 +912,20 @@ final class AppModel {
 
     func revealInFinder(_ app: DiscoveredApp) {
         reveal(path: app.path)
+    }
+
+    /// The primary selected app, for menu-bar commands (S-049).
+    func selectedApp() -> DiscoveredApp? {
+        guard let selection else { return nil }
+        let context = container.mainContext
+        return ((try? context.fetch(FetchDescriptor<DiscoveredApp>())) ?? [])
+            .first { $0.uuid == selection }
+    }
+
+    func openHomepage(_ app: DiscoveredApp) {
+        if let url = app.homepageURL {
+            NSWorkspace.shared.open(url)
+        }
     }
 
     func reveal(path: String) {

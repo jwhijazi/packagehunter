@@ -1,0 +1,189 @@
+import AppKit
+import PackageHunterKit
+import SwiftUI
+
+/// Every action that can be taken on one package, defined once and
+/// reused by the detail header bar, the overflow menu, row context
+/// menus, and the Package menu-bar menu (S-049). Performing an
+/// action routes to the existing model operations unchanged.
+enum PackageAction: String, CaseIterable, Identifiable {
+    case update
+    case check
+    case reveal
+    case copyPath
+    case openHomepage
+    case pin
+    case favorite
+    case remove
+
+    var id: String { rawValue }
+
+    /// Actions shown in the overflow (…) menu, in order.
+    static var overflowActions: [PackageAction] {
+        [.copyPath, .openHomepage, .pin, .favorite]
+    }
+
+    func title(for app: DiscoveredApp) -> String {
+        switch self {
+        case .update:
+            if app.isOutdated, !app.latestVersion.isEmpty, app.appKind != .brew {
+                return "Update to \(app.latestVersion)"
+            }
+            return "Update"
+        case .check:
+            return "Check for Updates"
+        case .reveal:
+            return "Reveal in Finder"
+        case .copyPath:
+            return "Copy Path"
+        case .openHomepage:
+            return "Open Homepage"
+        case .pin:
+            return app.isPinned ? "Unpin" : "Pin"
+        case .favorite:
+            return app.isStarred ? "Remove from Favorites" : "Add to Favorites"
+        case .remove:
+            return "Remove…"
+        }
+    }
+
+    func systemImage(for app: DiscoveredApp) -> String {
+        switch self {
+        case .update: "arrow.clockwise"
+        case .check: "arrow.down.circle"
+        case .reveal: "folder"
+        case .copyPath: "doc.on.doc"
+        case .openHomepage: "safari"
+        case .pin: app.isPinned ? "pin.slash" : "pin"
+        case .favorite: app.isStarred ? "star.fill" : "star"
+        case .remove: "trash"
+        }
+    }
+
+    func help(for app: DiscoveredApp) -> String {
+        switch self {
+        case .update:
+            return app.appKind == .brew
+                ? "Update \(app.formula) with Homebrew"
+                : "Update \(app.name)"
+        case .check:
+            return "Ask the npm registry for the latest version of \(app.name)"
+        case .reveal:
+            return "Reveal in Finder (⌥⌘R)"
+        case .copyPath:
+            return "Copy Path (⇧⌘C)"
+        case .openHomepage:
+            return "Open \(app.homepageURL?.absoluteString ?? "homepage") in your browser"
+        case .pin:
+            return app.isPinned
+                ? "Allow \(app.formula) to be upgraded again"
+                : "Hold \(app.formula) at version \(app.version)"
+        case .favorite:
+            return app.isStarred ? "Remove from Favorites" : "Add to Favorites"
+        case .remove:
+            return "Remove \(app.name)… (⌘⌫)"
+        }
+    }
+
+    func isAvailable(for app: DiscoveredApp, model: AppModel) -> Bool {
+        switch self {
+        case .update:
+            return model.canUpdate(app)
+        case .check:
+            return app.appKind == .npm
+        case .reveal, .copyPath, .favorite:
+            return true
+        case .openHomepage:
+            return app.homepageURL != nil
+        case .pin:
+            return app.appKind == .brew
+        case .remove:
+            let operating = model.updatingUUID == app.uuid
+                || model.removingUUID == app.uuid
+                || model.pinningUUID == app.uuid
+                || model.preparingRemoveUUID == app.uuid
+            return model.canRemove(app)
+                && (app.appKind == .npm || app.appKind == .brew || app.appKind == .swiftPackage)
+                && !operating
+        }
+    }
+
+    func perform(for app: DiscoveredApp, model: AppModel) {
+        switch self {
+        case .update:
+            model.requestUpdateConfirmation(app)
+        case .check:
+            model.checkForUpdates(only: app)
+        case .reveal:
+            model.revealInFinder(app)
+        case .copyPath:
+            model.copyPath(app)
+        case .openHomepage:
+            model.openHomepage(app)
+        case .pin:
+            model.togglePin(app)
+        case .favorite:
+            model.toggleFavorite(app)
+        case .remove:
+            model.requestRemoveConfirmation(app)
+        }
+    }
+
+    private static func menuItem(_ action: PackageAction, for app: DiscoveredApp, model: AppModel) -> some View {
+        Group {
+            if action == .remove {
+                Button(role: .destructive) {
+                    action.perform(for: app, model: model)
+                } label: {
+                    Label(action.title(for: app), systemImage: action.systemImage(for: app))
+                }
+                .help(action.help(for: app))
+            } else {
+                Button {
+                    action.perform(for: app, model: model)
+                } label: {
+                    Label(action.title(for: app), systemImage: action.systemImage(for: app))
+                }
+                .help(action.help(for: app))
+            }
+        }
+    }
+
+    /// The (…) overflow contents (S-049): Copy Path, Open Homepage
+    /// when present, Pin/Unpin for Homebrew, Favorite toggle — plus
+    /// Reveal when the compact bar variant folded it in.
+    @ViewBuilder
+    static func overflowItems(for app: DiscoveredApp, model: AppModel, includesReveal: Bool) -> some View {
+        if includesReveal, PackageAction.reveal.isAvailable(for: app, model: model) {
+            menuItem(.reveal, for: app, model: model)
+        }
+        ForEach(overflowActions.filter { $0.isAvailable(for: app, model: model) }) { action in
+            menuItem(action, for: app, model: model)
+        }
+    }
+
+    /// The row context-menu contents: every available action on the
+    /// package, ending with destructive Remove (S-049).
+    @ViewBuilder
+    static func contextItems(for app: DiscoveredApp, model: AppModel) -> some View {
+        if PackageAction.update.isAvailable(for: app, model: model) {
+            menuItem(.update, for: app, model: model)
+        }
+        if PackageAction.check.isAvailable(for: app, model: model) {
+            menuItem(.check, for: app, model: model)
+        }
+        menuItem(.reveal, for: app, model: model)
+        menuItem(.copyPath, for: app, model: model)
+        if PackageAction.openHomepage.isAvailable(for: app, model: model) {
+            menuItem(.openHomepage, for: app, model: model)
+        }
+        if PackageAction.pin.isAvailable(for: app, model: model) {
+            menuItem(.pin, for: app, model: model)
+        }
+        menuItem(.favorite, for: app, model: model)
+        if PackageAction.remove.isAvailable(for: app, model: model) {
+            Divider()
+            menuItem(.remove, for: app, model: model)
+        }
+    }
+}

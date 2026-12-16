@@ -11,6 +11,8 @@ struct ContentView: View {
 
     var body: some View {
         @Bindable var model = model
+        let confirmUpdateApp = apps.first { $0.uuid == model.updateConfirmationUUID }
+        let confirmRemoveApp = apps.first { $0.uuid == model.removeConfirmationUUID }
         return NavigationSplitView {
             sidebar
         } content: {
@@ -48,6 +50,37 @@ struct ContentView: View {
             }
         }
         .animation(reduceMotion ? nil : Motion.quick, value: model.commandPalettePresented)
+        // Window-level single-package confirmations (S-049), so the
+        // header bar, context menus, and Package menu all present
+        // them regardless of which package the detail pane shows.
+        .confirmationDialog(confirmUpdateApp.map { model.updateConfirmationTitle(for: $0) } ?? "Update?",
+                            isPresented: Binding(
+                                get: { confirmUpdateApp != nil },
+                                set: { if !$0 { model.updateConfirmationUUID = nil } }),
+                            titleVisibility: .visible) {
+            Button("Update Package") {
+                if let confirmUpdateApp { model.confirmUpdate(confirmUpdateApp) }
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            if let confirmUpdateApp {
+                Text(model.updateConfirmationMessage(for: confirmUpdateApp))
+            }
+        }
+        .confirmationDialog(confirmRemoveApp.map { "Remove \($0.name)?" } ?? "Remove?",
+                            isPresented: Binding(
+                                get: { confirmRemoveApp != nil },
+                                set: { if !$0 { model.removeConfirmationUUID = nil } }),
+                            titleVisibility: .visible) {
+            Button("Remove Package", role: .destructive) {
+                if let confirmRemoveApp { model.removeApp(confirmRemoveApp) }
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            if let confirmRemoveApp {
+                Text(model.removalConfirmationMessage(for: confirmRemoveApp, among: apps))
+            }
+        }
     }
 
     private var sidebar: some View {
@@ -277,11 +310,7 @@ struct AppList: View {
             }
             Divider()
         }
-        Button("Reveal in Finder") { model.revealInFinder(app) }
-        Button("Copy Path") { model.copyPath(app) }
-        Button(app.isStarred ? "Remove from Favorites" : "Add to Favorites") {
-            model.toggleFavorite(app)
-        }
+        PackageAction.contextItems(for: app, model: model)
     }
 
     /// A selection pruned by a page switch or a search falls back to

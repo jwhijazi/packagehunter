@@ -100,6 +100,56 @@ extension AppModel {
         return removeCommand(for: app, managerPath: resolved).displayString
     }
 
+    // MARK: - Confirmation text (S-049, shared detail/window level)
+
+    func updateConfirmationTitle(for app: DiscoveredApp) -> String {
+        switch app.appKind {
+        case .brew: "Update \(app.formula)?"
+        case .swiftPackage: "Update \(app.name)?"
+        default: "Update \(app.name) to \(app.latestVersion)?"
+        }
+    }
+
+    /// The exact command an update confirmation will run, named
+    /// before anything executes.
+    func updateConfirmationMessage(for app: DiscoveredApp) -> String {
+        if app.appKind == .brew {
+            if let brew = ManagerCommands.resolveBrew(home: URL(filePath: NSHomeDirectory()), sourceFolder: app.sourceFolder) {
+                return "This will run:\n\(ManagerCommands.brewUpdate(brew: brew, formula: app.formula, isCask: app.isCask).displayString)"
+            }
+            return "brew couldn't be found on this Mac, so \(app.name) can't be updated from here."
+        }
+        if app.appKind == .swiftPackage {
+            if let git = ManagerCommands.resolveGit() {
+                return "This will run:\n\(ManagerCommands.gitPullCommand(git: git, path: app.path).displayString)"
+            }
+            return "git couldn't be found on this Mac, so \(app.name) can't be updated from here."
+        }
+        let home = URL(filePath: NSHomeDirectory())
+        if let npm = ManagerCommands.resolveNPM(home: home, sourceFolder: app.sourceFolder) {
+            return "This will run:\n\(ManagerCommands.npmUpdate(npm: npm, package: app.name).displayString)"
+        }
+        return "npm couldn't be found on this Mac, so \(app.name) can't be updated from here."
+    }
+
+    /// Removal confirmation text (S-049): the package, the exact
+    /// files, dependents that would break, and the exact command.
+    func removalConfirmationMessage(for app: DiscoveredApp, among apps: [DiscoveredApp]) -> String {
+        var text = "\(app.name) will be removed."
+        let files = removalPlan(for: app, among: apps)
+        if !files.isEmpty {
+            text += "\n\nThis will remove:\n" + files.joined(separator: "\n")
+        }
+        text += "\n\nThis will run:\n" + removalCommandText(for: app)
+        let blockers = app.appKind == .brew && !app.isCask
+            ? removeUsesNames
+            : usedBy(app, among: apps).map(\.name)
+        if !blockers.isEmpty {
+            text += "\n\nAlso used by: \(blockers.joined(separator: ", ")). They may stop working."
+        }
+        return text
+    }
+
     // MARK: - Update checks (S-018)
 
     func checkForUpdates(only app: DiscoveredApp? = nil) {

@@ -38,6 +38,51 @@ struct PackageHunterApp: App {
                 Button("Search") { model.requestSearchFocus() }
                     .keyboardShortcut("f", modifiers: [.command])
             }
+            CommandMenu("Package") {
+                if let app = model.selectedApp() {
+                    Button(PackageAction.update.title(for: app)) {
+                        PackageAction.update.perform(for: app, model: model)
+                    }
+                    .disabled(!PackageAction.update.isAvailable(for: app, model: model))
+                    Button(PackageAction.check.title(for: app)) {
+                        PackageAction.check.perform(for: app, model: model)
+                    }
+                    .disabled(!PackageAction.check.isAvailable(for: app, model: model))
+                    Button(PackageAction.reveal.title(for: app)) {
+                        PackageAction.reveal.perform(for: app, model: model)
+                    }
+                    .keyboardShortcut("r", modifiers: [.option, .command])
+                    Button(PackageAction.copyPath.title(for: app)) {
+                        PackageAction.copyPath.perform(for: app, model: model)
+                    }
+                    .keyboardShortcut("c", modifiers: [.shift, .command])
+                    if PackageAction.openHomepage.isAvailable(for: app, model: model) {
+                        Button(PackageAction.openHomepage.title(for: app)) {
+                            PackageAction.openHomepage.perform(for: app, model: model)
+                        }
+                    }
+                    if PackageAction.pin.isAvailable(for: app, model: model) {
+                        Button(PackageAction.pin.title(for: app)) {
+                            PackageAction.pin.perform(for: app, model: model)
+                        }
+                    }
+                    Button(PackageAction.favorite.title(for: app)) {
+                        PackageAction.favorite.perform(for: app, model: model)
+                    }
+                    .keyboardShortcut("d", modifiers: [.command])
+                    Divider()
+                    Button(role: .destructive) {
+                        PackageAction.remove.perform(for: app, model: model)
+                    } label: {
+                        Text(PackageAction.remove.title(for: app))
+                    }
+                    .keyboardShortcut(.delete, modifiers: [.command])
+                    .disabled(!PackageAction.remove.isAvailable(for: app, model: model))
+                } else {
+                    Button("No Package Selected") {}
+                        .disabled(true)
+                }
+            }
             CommandGroup(replacing: .newItem) {
                 Button("Quick Search") { model.quickSearchToggle?() }
                 Button("Scan Now") { model.scanNow() }

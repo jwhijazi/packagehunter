@@ -3,13 +3,162 @@ import PackageHunterKit
 import SwiftData
 import SwiftUI
 
+/// The one update state a package is in, driving the header's
+/// primary slot (S-049). Exactly one case renders at a time.
+enum UpdateState: Equatable {
+    case unknown
+    case checking
+    case upToDate(checkedAt: Date)
+    case updateAvailable(latest: String)
+    case updating(progress: Double?)
+    case failed(message: String)
+
+    /// Derive the state from the stored row and live operation state.
+    static func resolve(app: DiscoveredApp, model: AppModel) -> UpdateState {
+        if model.updatingUUID == app.uuid {
+            return .updating(progress: nil)
+        }
+        if let failure = model.updateFailure, failure.uuid == app.uuid {
+            return .failed(message: shortMessage(failure.message))
+        }
+        if model.isCheckingUpdates,
+           model.checkingUpdateUUID == nil || model.checkingUpdateUUID == app.uuid {
+            return .checking
+        }
+        if app.isOutdated {
+            return .updateAvailable(latest: app.latestVersion)
+        }
+        if (app.appKind == .npm || app.appKind == .brew), let checkedAt = app.lastCheckedAt {
+            return .upToDate(checkedAt: checkedAt)
+        }
+        return .unknown
+    }
+
+    /// The failure's first line — the rest lives in the log.
+    static func shortMessage(_ text: String) -> String {
+        text.components(separatedBy: "\n").first { !$0.isEmpty } ?? text
+    }
+}
+
+/// The header's primary slot: exactly one control (or status) for
+/// the package's update state (S-049). Never a disabled button.
+struct UpdatePrimarySlot: View {
+    let state: UpdateState
+    var allowsCheck = true
+    var allowsGitUpdate = false
+    var onUpdate: () -> Void = {}
+    var onCheck: () -> Void = {}
+    var onRefresh: () -> Void = {}
+    var onRetry: () -> Void = {}
+    var onCancel: () -> Void = {}
+    var onShowLog: () -> Void = {}
+
+    private static let relativeFormatter: RelativeDateTimeFormatter = {
+        let formatter = RelativeDateTimeFormatter()
+        formatter.unitsStyle = .full
+        return formatter
+    }()
+
+    var body: some View {
+        switch state {
+        case .unknown:
+            if allowsGitUpdate {
+                Button(action: onUpdate) {
+                    Label("Update", systemImage: "arrow.clockwise")
+                }
+                .buttonStyle(.bordered)
+                .accessibilityLabel("Update")
+            } else if allowsCheck {
+                Button(action: onCheck) {
+                    Label("Check for Updates", systemImage: "arrow.down.circle")
+                }
+                .buttonStyle(.bordered)
+                .accessibilityLabel("Check for Updates")
+            }
+        case .checking:
+            HStack(spacing: Space.sm) {
+                ProgressView().controlSize(.small)
+                Text("Checking…")
+            }
+            .accessibilityElement(children: .combine)
+            .accessibilityLabel("Checking for updates")
+        case .upToDate(let checkedAt):
+            let relative = Self.relativeFormatter.localizedString(for: checkedAt, relativeTo: .now)
+            HStack(spacing: Space.xs) {
+                Image(systemName: "checkmark.circle.fill")
+                    .foregroundStyle(.green)
+                Text("Up to date")
+                Text("· Checked \(relative)")
+                    .foregroundStyle(.secondary)
+                Button(action: onRefresh) {
+                    Image(systemName: "arrow.clockwise")
+                        .frame(width: 28, height: 28)
+                }
+                .buttonStyle(.borderless)
+                .help("Check again")
+                .accessibilityLabel("Check again")
+            }
+            .accessibilityElement(children: .combine)
+            .accessibilityLabel("Up to date, checked \(relative)")
+        case .updateAvailable(let latest):
+            Button(action: onUpdate) {
+                Label(latest.isEmpty ? "Update" : "Update to \(latest)", systemImage: "arrow.clockwise")
+            }
+            .buttonStyle(.borderedProminent)
+            .accessibilityLabel(latest.isEmpty ? "Update" : "Update to \(latest)")
+        case .updating:
+            HStack(spacing: Space.sm) {
+                ProgressView().controlSize(.small)
+                Text("Updating…")
+                Button("Cancel", action: onCancel)
+                    .buttonStyle(.bordered)
+                Button("Show Log", action: onShowLog)
+                    .buttonStyle(.borderless)
+            }
+            .accessibilityElement(children: .combine)
+            .accessibilityLabel("Updating")
+        case .failed(let message):
+            HStack(spacing: Space.sm) {
+                Label(message, systemImage: "exclamationmark.triangle.fill")
+                    .foregroundStyle(.red)
+                    .lineLimit(1)
+                Button("Retry", action: onRetry)
+                    .buttonStyle(.bordered)
+                Button("View Log", action: onShowLog)
+                    .buttonStyle(.borderless)
+            }
+            .accessibilityElement(children: .combine)
+            .accessibilityLabel("Update failed: \(message)")
+        }
+    }
+}
+
+#Preview("Unknown") {
+    UpdatePrimarySlot(state: .unknown).padding()
+}
+#Preview("Git update") {
+    UpdatePrimarySlot(state: .unknown, allowsCheck: false, allowsGitUpdate: true).padding()
+}
+#Preview("Checking") {
+    UpdatePrimarySlot(state: .checking).padding()
+}
+#Preview("Up to date") {
+    UpdatePrimarySlot(state: .upToDate(checkedAt: Date.now.addingTimeInterval(-180))).padding()
+}
+#Preview("Update available") {
+    UpdatePrimarySlot(state: .updateAvailable(latest: "4.2.0")).padding()
+}
+#Preview("Updating") {
+    UpdatePrimarySlot(state: .updating(progress: nil)).padding()
+}
+#Preview("Failed") {
+    UpdatePrimarySlot(state: .failed(message: "Couldn't update ada-url.")).padding()
+}
+
 struct AppDetail: View {
     @Environment(AppModel.self) private var model
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Query(sort: \DiscoveredApp.name) private var apps: [DiscoveredApp]
-    /// The app whose path was just copied, for the button's
-    /// "Copied" feedback (reverts after a moment).
-    @State private var copiedUUID: UUID?
     /// Which field value was just click-copied, for its checkmark
     /// feedback (S-046).
     @State private var copiedField: String?
@@ -58,6 +207,15 @@ struct AppDetail: View {
                             }
                         } else if !app.summary.isEmpty {
                             Text(app.summary)
+                                .textSelection(.enabled)
+                        }
+                        actionBar(app)
+                        pinningPreparingRow(app)
+                        operationLogView(for: app)
+                        if let failure = model.removeFailure, failure.uuid == app.uuid {
+                            Label(failure.message, systemImage: "exclamationmark.triangle")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
                                 .textSelection(.enabled)
                         }
                     }
@@ -159,106 +317,6 @@ struct AppDetail: View {
                             .textSelection(.enabled)
                     }
                 }
-                Section("Actions") {
-                    VStack(alignment: .leading, spacing: Space.sm) {
-                        operationProgressRow(app)
-                        if !isOperating(on: app) {
-                            FlowLayout(spacing: Space.sm, lineSpacing: Space.sm) {
-                                if app.isOutdated && model.canUpdate(app) {
-                                    Button {
-                                        model.requestUpdateConfirmation(app)
-                                    } label: {
-                                        Label(app.appKind == .brew ? "Update" : "Update to \(app.latestVersion)",
-                                              systemImage: "arrow.clockwise")
-                                    }
-                                    .buttonStyle(.borderedProminent)
-                                    .help(app.appKind == .brew
-                                          ? "Update \(app.formula) with Homebrew"
-                                          : "Update \(app.name) to the latest version")
-                                }
-                                if app.appKind == .swiftPackage && app.isGitRepo {
-                                    Button {
-                                        model.requestUpdateConfirmation(app)
-                                    } label: {
-                                        Label("Update", systemImage: "arrow.clockwise")
-                                    }
-                                    .buttonStyle(.bordered)
-                                    .help("Update \(app.name) with git pull")
-                                }
-                                if app.appKind == .brew {
-                                    Button { model.togglePin(app) } label: {
-                                        Label(app.isPinned ? "Unpin" : "Pin",
-                                              systemImage: app.isPinned ? "pin.slash" : "pin")
-                                    }
-                                    .buttonStyle(.bordered)
-                                    .help(app.isPinned
-                                          ? "Allow \(app.formula) to be upgraded again"
-                                          : "Hold \(app.formula) at version \(app.version)")
-                                }
-                                if app.appKind == .npm && app.latestVersion.isEmpty {
-                                    Button("Check for Updates") { model.checkForUpdates(only: app) }
-                                        .buttonStyle(.bordered)
-                                        .help("Check this app for updates")
-                                } else if (app.appKind == .npm || app.appKind == .brew)
-                                    && !app.latestVersion.isEmpty && !app.isOutdated && app.lastCheckedAt != nil {
-                                    Button {} label: {
-                                        Label("Up to Date", systemImage: "checkmark")
-                                    }
-                                    .buttonStyle(.bordered)
-                                    .disabled(true)
-                                    .help("This is the latest version")
-                                }
-                                Menu {
-                                    Button { copyPathWithFeedback(app) } label: {
-                                        Label(copiedUUID == app.uuid ? "Copied" : "Copy Path",
-                                              systemImage: copiedUUID == app.uuid ? "checkmark" : "doc.on.doc")
-                                    }
-                                    Button { model.revealInFinder(app) } label: {
-                                        Label("Reveal in Finder", systemImage: "folder")
-                                    }
-                                    if app.appKind == .npm && !app.latestVersion.isEmpty && !app.isOutdated {
-                                        Button("Check for Updates") { model.checkForUpdates(only: app) }
-                                    }
-                                    if app.appKind == .brew && !app.isOutdated && !app.isPinned {
-                                        Button("Update with Homebrew") { model.requestUpdateConfirmation(app) }
-                                    }
-                                    if app.appKind == .brew && app.isPinned {
-                                        Button("Pinned — unpin to update") {}
-                                            .disabled(true)
-                                    }
-                                } label: {
-                                    Label("More", systemImage: "ellipsis.circle")
-                                }
-                                .buttonStyle(.bordered)
-                                .help("More actions")
-                            }
-                            if model.canRemove(app),
-                               app.appKind == .npm || app.appKind == .brew || app.appKind == .swiftPackage {
-                                Button(role: .destructive) {
-                                    model.requestRemoveConfirmation(app)
-                                } label: {
-                                    Label("Remove…", systemImage: "trash")
-                                        .foregroundStyle(.red)
-                                }
-                                .foregroundStyle(.red)
-                                .help("Remove \(app.name) completely")
-                            }
-                        }
-                        operationLogView(for: app)
-                        if let failure = model.updateFailure, failure.uuid == app.uuid {
-                            Label(failure.message, systemImage: "exclamationmark.triangle")
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                                .textSelection(.enabled)
-                        }
-                        if let failure = model.removeFailure, failure.uuid == app.uuid {
-                            Label(failure.message, systemImage: "exclamationmark.triangle")
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                                .textSelection(.enabled)
-                        }
-                    }
-                }
                 Section("Depends On") {
                     if model.brewDepsLoadingUUID == app.uuid {
                         HStack(spacing: Space.sm) {
@@ -342,24 +400,6 @@ struct AppDetail: View {
                 model.requestBrewSummary(app)
             }
             .overlay(alignment: .bottom) { toastOverlay }
-            .confirmationDialog("Remove \(app.name)?", isPresented: Binding(
-                get: { model.removeConfirmationUUID == app.uuid },
-                set: { if !$0 { model.removeConfirmationUUID = nil } }
-            ), titleVisibility: .visible) {
-                Button("Remove Package", role: .destructive) { model.removeApp(app) }
-                Button("Cancel", role: .cancel) {}
-            } message: {
-                Text(removalMessage(for: app, dependents: dependents))
-            }
-            .confirmationDialog(updateTitle(for: app), isPresented: Binding(
-                get: { model.updateConfirmationUUID == app.uuid },
-                set: { if !$0 { model.updateConfirmationUUID = nil } }
-            ), titleVisibility: .visible) {
-                Button("Update Package") { model.confirmUpdate(app) }
-                Button("Cancel", role: .cancel) {}
-            } message: {
-                Text(updateMessage(for: app))
-            }
             .gridArea("detail")
         } else {
             ContentUnavailableView("No Selection", systemImage: "sidebar.right")
@@ -376,22 +416,131 @@ struct AppDetail: View {
                 && (model.checkingUpdateUUID == nil || model.checkingUpdateUUID == app.uuid))
     }
 
+    /// Progress for the operations the primary slot doesn't own:
+    /// pinning a formula and fetching removal dependents (S-049).
     @ViewBuilder
-    private func operationProgressRow(_ app: DiscoveredApp) -> some View {
-        if model.updatingUUID == app.uuid {
-            operationProgress(title: "Updating \(app.name)…") { model.cancelUpdate() }
-        } else if model.removingUUID == app.uuid {
-            operationProgress(title: "Removing \(app.name)…") { model.cancelRemove() }
-        } else if model.pinningUUID == app.uuid {
+    private func pinningPreparingRow(_ app: DiscoveredApp) -> some View {
+        if model.pinningUUID == app.uuid {
             operationProgress(title: app.isPinned ? "Unpinning \(app.name)…" : "Pinning \(app.name)…") {
                 model.cancelPin()
             }
         } else if model.preparingRemoveUUID == app.uuid {
             operationProgress(title: "Checking dependents…") { model.cancelRemovePrep() }
-        } else if model.isCheckingUpdates
-            && (model.checkingUpdateUUID == nil || model.checkingUpdateUUID == app.uuid) {
-            operationProgress(title: "Checking for updates…") { model.cancelUpdateCheck() }
         }
+    }
+
+    /// The header action bar (S-049): one non-wrapping row —
+    /// primary update slot, Reveal, overflow, divider, trash.
+    /// ViewThatFits folds Reveal into the overflow on narrow widths.
+    @ViewBuilder
+    private func actionBar(_ app: DiscoveredApp) -> some View {
+        let state = UpdateState.resolve(app: app, model: model)
+        let removing = model.removingUUID == app.uuid
+        let canRemove = PackageAction.remove.isAvailable(for: app, model: model)
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: Space.sm) {
+                if removing {
+                    removingSlot
+                } else {
+                    primarySlot(app, state: state)
+                }
+                Spacer(minLength: Space.sm)
+                revealButton(app)
+                overflowMenu(app, includesReveal: false)
+                if canRemove {
+                    Divider().frame(height: Space.xl)
+                    trashButton(app)
+                }
+            }
+            HStack(spacing: Space.sm) {
+                if removing {
+                    removingSlot
+                } else {
+                    primarySlot(app, state: state)
+                }
+                Spacer(minLength: Space.sm)
+                overflowMenu(app, includesReveal: true)
+                if canRemove {
+                    Divider().frame(height: Space.xl)
+                    trashButton(app)
+                }
+            }
+        }
+    }
+
+    private var removingSlot: some View {
+        HStack(spacing: Space.sm) {
+            ProgressView().controlSize(.small)
+            Text("Removing…")
+            Button("Cancel") { model.cancelRemove() }
+                .buttonStyle(.bordered)
+        }
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel("Removing")
+    }
+
+    private func primarySlot(_ app: DiscoveredApp, state: UpdateState) -> some View {
+        UpdatePrimarySlot(
+            state: state,
+            allowsCheck: app.appKind == .npm,
+            allowsGitUpdate: app.appKind == .swiftPackage && app.isGitRepo,
+            onUpdate: { PackageAction.update.perform(for: app, model: model) },
+            onCheck: { PackageAction.check.perform(for: app, model: model) },
+            onRefresh: { refreshUpdateCheck(app) },
+            onRetry: { PackageAction.update.perform(for: app, model: model) },
+            onCancel: { model.cancelUpdate() },
+            onShowLog: { operationLogExpanded = true })
+    }
+
+    /// The up-to-date slot's refresh: re-ask the registry (npm), or
+    /// rebuild from brew's installed list (Homebrew).
+    private func refreshUpdateCheck(_ app: DiscoveredApp) {
+        switch app.appKind {
+        case .npm:
+            PackageAction.check.perform(for: app, model: model)
+        case .brew:
+            model.scanNow()
+        default:
+            break
+        }
+    }
+
+    private func revealButton(_ app: DiscoveredApp) -> some View {
+        Button {
+            PackageAction.reveal.perform(for: app, model: model)
+        } label: {
+            Image(systemName: "folder")
+                .frame(width: 28, height: 28)
+        }
+        .buttonStyle(.borderless)
+        .help(PackageAction.reveal.help(for: app))
+        .accessibilityLabel(PackageAction.reveal.title(for: app))
+    }
+
+    private func overflowMenu(_ app: DiscoveredApp, includesReveal: Bool) -> some View {
+        Menu {
+            PackageAction.overflowItems(for: app, model: model, includesReveal: includesReveal)
+        } label: {
+            Image(systemName: "ellipsis.circle")
+                .frame(width: 28, height: 28)
+        }
+        .menuStyle(.borderlessButton)
+        .menuIndicator(.hidden)
+        .help("More actions")
+        .accessibilityLabel("More actions")
+    }
+
+    private func trashButton(_ app: DiscoveredApp) -> some View {
+        Button(role: .destructive) {
+            PackageAction.remove.perform(for: app, model: model)
+        } label: {
+            Image(systemName: "trash")
+                .frame(width: 28, height: 28)
+                .foregroundStyle(.red)
+        }
+        .buttonStyle(.borderless)
+        .help(PackageAction.remove.help(for: app))
+        .accessibilityLabel("Remove \(app.name)")
     }
 
     @ViewBuilder
@@ -721,54 +870,6 @@ struct AppDetail: View {
         model.selection = target.uuid
     }
 
-    private func updateTitle(for app: DiscoveredApp) -> String {
-        switch app.appKind {
-        case .brew: "Update \(app.formula)?"
-        case .swiftPackage: "Update \(app.name)?"
-        default: "Update \(app.name) to \(app.latestVersion)?"
-        }
-    }
-
-    /// The exact command an update confirmation will run, named
-    /// before anything executes — the update twin of the removal list.
-    private func updateMessage(for app: DiscoveredApp) -> String {
-        if app.appKind == .brew {
-            if let brew = ManagerCommands.resolveBrew(home: URL(filePath: NSHomeDirectory()), sourceFolder: app.sourceFolder) {
-                return "This will run:\n\(ManagerCommands.brewUpdate(brew: brew, formula: app.formula, isCask: app.isCask).displayString)"
-            }
-            return "brew couldn't be found on this Mac, so \(app.name) can't be updated from here."
-        }
-        if app.appKind == .swiftPackage {
-            if let git = ManagerCommands.resolveGit() {
-                return "This will run:\n\(ManagerCommands.gitPullCommand(git: git, path: app.path).displayString)"
-            }
-            return "git couldn't be found on this Mac, so \(app.name) can't be updated from here."
-        }
-        let home = URL(filePath: NSHomeDirectory())
-        if let npm = ManagerCommands.resolveNPM(home: home, sourceFolder: app.sourceFolder) {
-            return "This will run:\n\(ManagerCommands.npmUpdate(npm: npm, package: app.name).displayString)"
-        }
-        return "npm couldn't be found on this Mac, so \(app.name) can't be updated from here."
-    }
-
-    /// The confirmation's exact file list, plus any dependents a
-    /// removal would orphan — shown before anything runs. For npm
-    /// the dependents come from the found trees; for Homebrew from
-    /// `brew uses`, fetched when the confirmation was requested.
-    private func removalMessage(for app: DiscoveredApp, dependents: [DiscoveredApp]) -> String {
-        var text = "\(app.name) will be removed."
-        let files = model.removalPlan(for: app, among: apps)
-        if !files.isEmpty {
-            text += "\n\nThis will remove:\n" + files.joined(separator: "\n")
-        }
-        text += "\n\nThis will run:\n" + model.removalCommandText(for: app)
-        let blockers = app.appKind == .brew && !app.isCask ? model.removeUsesNames : dependents.map(\.name)
-        if !blockers.isEmpty {
-            text += "\n\nAlso used by: \(blockers.joined(separator: ", ")). They may stop working."
-        }
-        return text
-    }
-
     @ViewBuilder
     private func dependencyRows(_ nodes: [DependencyNode], depth: Int) -> some View {
         if nodes.isEmpty {
@@ -784,18 +885,6 @@ struct AppDetail: View {
         }
     }
 
-    /// Copy the path and show "Copied" on the button for a moment,
-    /// then settle back to "Copy Path".
-    private func copyPathWithFeedback(_ app: DiscoveredApp) {
-        model.copyPath(app)
-        withAnimation(quickAnimation) { copiedUUID = app.uuid }
-        Task { @MainActor in
-            try? await Task.sleep(for: .seconds(1.5))
-            if copiedUUID == app.uuid {
-                withAnimation(quickAnimation) { copiedUUID = nil }
-            }
-        }
-    }
 }
 
 

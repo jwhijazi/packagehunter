@@ -1290,6 +1290,51 @@ UX:
   rows are buttons in tab order with keyboard selection mirrored
   in VoiceOver labels
 
+## M20 — Native action bar
+
+### S-049 One definition of package actions, native header action bar
+As the user, I see one native action bar in the detail header — a
+single primary slot driven by update state, icon-only Reveal and
+overflow, and a separated destructive trash — instead of a web-like
+Actions card with equal buttons, a disabled Up to Date, and a
+double-affordance More menu. The same action definitions drive the
+overflow menu, row context menus, and menu-bar commands.
+Screens: all-light.png (header action bar), plus per-state previews
+Depends: S-019, S-021, S-047
+Acceptance:
+- [unit] `UpdateState.resolve` maps updating/checking/failed/
+  outdated/checked/unknown inputs to exactly one state; a failed
+  state's message is the failure's first line.
+- [self] PackageAction availability: update only when `canUpdate`,
+  remove only when removable and not operating on that app, pin
+  only for Homebrew, homepage only with a resolvable URL; performing
+  actions routes to the existing model operations unchanged.
+- [snap] The detail header shows one non-wrapping bar: primary
+  state slot, Reveal (icon-only, 28pt), one ellipsis.circle overflow
+  with hidden menu indicator (Copy Path, Open Homepage when present,
+  Pin/Unpin for Homebrew, Favorite toggle), a divider, and a
+  borderless red trash — no Actions heading/card, no disabled
+  buttons, no duplicate chevron; on narrow widths Reveal folds
+  into the overflow via ViewThatFits.
+- [preview] Every UpdateState case has a #Preview.
+- [manual] Row context menu and Package menu offer the same
+  actions; ⌘⌫ removes (confirmation naming package, dependents,
+  exact command), ⌘D favorites, ⌥⌘R reveals, ⇧⌘C copies the path.
+Status: done
+
+UX:
+- Flow: select a package -> read its update state in the header ->
+  primary action or status there -> overflow for the rest ->
+  trash confirms with exact command -> progress/log in place
+- Surface: detail header action bar (single source of truth);
+  overflow/context/Package menus reuse PackageAction
+- States: unknown/checking/up-to-date/update-available/updating/
+  failed per the primary slot; never a disabled placeholder
+- Words: "Update to <latest>", "Up to date", "Checked <relative>",
+  "Check for Updates", "Checking…", "Retry", "View Log"/"Show Log"
+- Access: icon-only controls are ≥28pt with help + labels; the
+  up-to-date status reads as one VoiceOver phrase
+
 ## Later
 - S-040 Open-source release: final name and bundle ID, notarized DMG,
   README with screenshots. Preceded by a full `mac-design` audit pass

@@ -444,6 +444,51 @@ enum SelfTest {
                 try? context.save()
             }
 
+            // UpdateState and PackageAction definitions (S-049).
+            model.insertScanned(ScannedApp(name: "state-a", kind: .npm, path: "/tmp/ph-self/state-a",
+                                            sourceFolder: "/tmp/ph-self", entryType: .binary, version: "1.0.0"))
+            if let stateApp = apps().first(where: { $0.name == "state-a" }) {
+                stateApp.latestVersion = "2.0.0"
+                try? context.save()
+                check("update state resolves outdated, updating, failed, checking, up to date",
+                      UpdateState.resolve(app: stateApp, model: model) == .updateAvailable(latest: "2.0.0"))
+                model.updatingUUID = stateApp.uuid
+                let updatingState = UpdateState.resolve(app: stateApp, model: model)
+                model.updatingUUID = nil
+                model.updateFailure = (stateApp.uuid, "Couldn't update state-a.\nnpm error detail")
+                let failedState = UpdateState.resolve(app: stateApp, model: model)
+                model.updateFailure = nil
+                model.isCheckingUpdates = true
+                model.checkingUpdateUUID = stateApp.uuid
+                let checkingState = UpdateState.resolve(app: stateApp, model: model)
+                model.isCheckingUpdates = false
+                model.checkingUpdateUUID = nil
+                check("update state priority: updating, then failed short message, then checking",
+                      updatingState == .updating(progress: nil)
+                        && failedState == .failed(message: "Couldn't update state-a.")
+                        && checkingState == .checking)
+                stateApp.latestVersion = ""
+                stateApp.lastCheckedAt = .now
+                check("update state resolves checked-current to up to date",
+                      UpdateState.resolve(app: stateApp, model: model)
+                        == .upToDate(checkedAt: stateApp.lastCheckedAt!))
+                stateApp.latestVersion = "2.0.0"
+                try? context.save()
+                check("package action availability follows canUpdate, core, pin kind, homepage",
+                      PackageAction.update.isAvailable(for: stateApp, model: model)
+                        && PackageAction.remove.isAvailable(for: stateApp, model: model)
+                        && !PackageAction.pin.isAvailable(for: stateApp, model: model)
+                        && !PackageAction.openHomepage.isAvailable(for: stateApp, model: model))
+                stateApp.isCore = true
+                stateApp.homepage = "https://example.com/state-a"
+                try? context.save()
+                check("core apps lose remove; a homepage enables Open Homepage",
+                      !PackageAction.remove.isAvailable(for: stateApp, model: model)
+                        && PackageAction.openHomepage.isAvailable(for: stateApp, model: model))
+                context.delete(stateApp)
+                try? context.save()
+            }
+
             // Search scopes, filters, and grouping (S-048).
             model.filterOutdatedOnly = false
             model.filterHideDependencies = false
