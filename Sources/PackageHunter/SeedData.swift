@@ -116,10 +116,12 @@ enum SeedData {
             eslint.summary = "The pluggable linting utility for JavaScript and JSX"
             eslint.homepage = "https://github.com/eslint/eslint"
         }
-        // Status badges (S-044): a pinned formula, a dependency-installed one.
+        // Status badges (S-044): a pinned formula, a dependency-installed
+        // one; git is also outdated so Updates Available is non-empty (S-045).
         inserted.first { $0.name == "hello" }?.isPinned = true
         if let git = inserted.first(where: { $0.name == "git" && $0.appKind == .brew }) {
             git.installedOnRequest = false
+            git.latestVersion = "2.49.0"
         }
         try? context.save()
         // Seeded custom folders for the Settings snapshot. The store

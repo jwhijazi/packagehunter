@@ -194,23 +194,59 @@ final class DiscoveredApp {
     }
 }
 
-/// The sidebar pages. Snapshot mode walks through every case.
+/// The sidebar's three groups (S-045).
+enum SidebarSection: String, CaseIterable {
+    case library = "Library"
+    case sources = "Sources"
+    case maintenance = "Maintenance"
+}
+
+/// The sidebar pages, grouped by job: everyday views first, then
+/// where packages came from, then housekeeping (S-045). Snapshot
+/// mode walks through every case, in this order.
 enum SidebarItem: String, CaseIterable, Identifiable {
-    case all, favorites, apps, npm, shell, swift, swiftpackages, brew, health
+    // Library
+    case all, favorites, updates
+    // Sources
+    case apps, brew, npm, swiftpackages, swift, shell
+    // Maintenance
+    case health, storage
 
     var id: String { rawValue }
+
+    var section: SidebarSection {
+        switch self {
+        case .all, .favorites, .updates: .library
+        case .apps, .brew, .npm, .swiftpackages, .swift, .shell: .sources
+        case .health, .storage: .maintenance
+        }
+    }
 
     var title: String {
         switch self {
         case .all: "All Apps"
         case .favorites: "Favorites"
+        case .updates: "Updates Available"
         case .npm: AppKind.npm.label
         case .shell: AppKind.shell.label
-        case .swift: AppKind.swift.label
+        // Not "Swift Packages": those are source checkouts. This page
+        // is the installed commands (S-045).
+        case .swift: "Swift Binaries"
         case .apps: "Apps"
         case .swiftpackages: "Swift Packages"
         case .brew: AppKind.brew.label
         case .health: "Health"
+        case .storage: "Storage"
+        }
+    }
+
+    /// One-line clarification where a page name alone would mislead
+    /// (S-045), shown as the sidebar row's tooltip.
+    var helpText: String? {
+        switch self {
+        case .swift: "Commands installed with swift package install (~/.swiftpm/bin) — not source packages"
+        case .shell: "Scripts and binaries in bin folders that no package manager owns"
+        default: nil
         }
     }
 
@@ -218,6 +254,7 @@ enum SidebarItem: String, CaseIterable, Identifiable {
         switch self {
         case .all: "tray"
         case .favorites: "star"
+        case .updates: "arrow.down.circle.fill"
         case .npm: "shippingbox"
         case .shell: "terminal"
         case .swift: "swift"
@@ -225,13 +262,15 @@ enum SidebarItem: String, CaseIterable, Identifiable {
         case .health: "exclamationmark.shield"
         case .swiftpackages: "swift"
         case .apps: "app.badge"
+        case .storage: "internaldrive"
         }
     }
 
-    /// The Kind this page lists, or nil for All Apps, Favorites, and Health.
+    /// The Kind this page lists, or nil for pages that span kinds
+    /// (All Apps, Favorites, Updates, Storage) or list findings (Health).
     var kind: AppKind? {
         switch self {
-        case .all, .favorites, .health: nil
+        case .all, .favorites, .updates, .health, .storage: nil
         case .npm: .npm
         case .shell: .shell
         case .swift: .swift
@@ -511,7 +550,11 @@ final class AppModel {
             return app.appKind == .app || (app.isCask && app.entryKind == .appBundle)
         case .favorites:
             return app.isStarred
-        case .health:
+        case .updates:
+            // The smart page (S-045): checked npm updates plus
+            // brew-reported outdated, in one place.
+            return app.isOutdated
+        case .health, .storage:
             return false
         default:
             return page.kind.map { app.appKind == $0 } ?? false
@@ -519,24 +562,43 @@ final class AppModel {
     }
 
     /// The count a sidebar row and the list title show (S-044).
-    /// Health counts findings, not apps.
+    /// Health counts findings, not apps; Storage counts everything.
     func pageCount(_ page: SidebarItem, among apps: [DiscoveredApp]) -> Int {
-        guard page != .health else {
+        switch page {
+        case .health:
             return brokenLinks(among: apps).count
                 + shadowedCommands(among: apps).count
                 + unlinkedPackagePaths.count
+        case .storage:
+            return apps.count
+        default:
+            return apps.filter { isOnPage($0, page: page) }.count
         }
-        return apps.filter { isOnPage($0, page: page) }.count
+    }
+
+    /// Apps with a newer version known, by name — Updates page order.
+    func outdatedApps(among apps: [DiscoveredApp]) -> [DiscoveredApp] {
+        apps.filter(\.isOutdated)
+            .sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
     }
 
     func visibleApps(from apps: [DiscoveredApp], page: SidebarItem, searchText: String) -> [DiscoveredApp] {
-        var result = page == .health ? apps : apps.filter { isOnPage($0, page: page) }
+        var result = (page == .health || page == .storage) ? apps : apps.filter { isOnPage($0, page: page) }
         if let folder = sourceFolderFilter {
             result = result.filter { $0.sourceFolder == folder }
         }
         let query = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
         if !query.isEmpty {
             result = result.filter { $0.name.localizedCaseInsensitiveContains(query) }
+        }
+        if page == .storage {
+            // Storage is always largest-first (S-045); the groups in
+            // the list render from this same order.
+            return result.sorted {
+                $0.sizeBytes != $1.sizeBytes
+                    ? $0.sizeBytes > $1.sizeBytes
+                    : $0.name.localizedStandardCompare($1.name) == .orderedAscending
+            }
         }
         return sorted(result)
     }

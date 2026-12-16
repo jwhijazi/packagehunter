@@ -33,19 +33,39 @@ struct ContentView: View {
 
     private var sidebar: some View {
         @Bindable var model = model
-        return List(SidebarItem.allCases, selection: $model.sidebar) { page in
-            HStack(spacing: Space.sm) {
-                Label(page.title, systemImage: page.symbol)
-                Spacer(minLength: Space.sm)
-                Text("\(model.pageCount(page, among: apps))")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .monospacedDigit()
+        return List(selection: $model.sidebar) {
+            ForEach(SidebarSection.allCases, id: \.self) { section in
+                Section(section.rawValue) {
+                    ForEach(SidebarItem.allCases.filter { $0.section == section }) { page in
+                        sidebarRow(page)
+                    }
+                }
             }
-            .tag(page)
-            .accessibilityLabel("\(page.title), \(model.pageCount(page, among: apps)) apps")
         }
         .navigationSplitViewColumnWidth(min: 180, ideal: 212)
+    }
+
+    @ViewBuilder
+    private func sidebarRow(_ page: SidebarItem) -> some View {
+        let count = model.pageCount(page, among: apps)
+        // The Updates badge draws the eye only when there is work (S-045).
+        let badgeAccent = page == .updates && count > 0
+        let row = HStack(spacing: Space.sm) {
+            Label(page.title, systemImage: page.symbol)
+            Spacer(minLength: Space.sm)
+            Text("\(count)")
+                .font(.caption)
+                .fontWeight(badgeAccent ? .semibold : .regular)
+                .foregroundStyle(badgeAccent ? Palette.accentText : .secondary)
+                .monospacedDigit()
+        }
+        .tag(page)
+        .accessibilityLabel("\(page.title), \(count) apps")
+        if let helpText = page.helpText {
+            row.help(helpText)
+        } else {
+            row
+        }
     }
 }
 
@@ -73,10 +93,40 @@ struct AppList: View {
 
     /// The Kind label/column shows only where rows of mixed kinds
     /// appear side by side (S-044); Kind pages already say it.
-    private var showsKind: Bool { page == .all || page == .favorites }
+    private var showsKind: Bool { page == .all || page == .favorites || page == .updates }
 
     private var tableApps: [DiscoveredApp] {
         visible.sorted(using: tableSortOrder)
+    }
+
+    /// Storage page groups (S-045): every found app by Kind,
+    /// largest first, with each group's total for its header.
+    private var storageGroups: [(kind: AppKind, title: String, total: Int64, apps: [DiscoveredApp])] {
+        let order: [(AppKind, String)] = [
+            (.app, "Apps"), (.brew, "Homebrew"), (.npm, "npm"),
+            (.swiftPackage, "Swift Packages"), (.swift, "Swift Binaries"), (.shell, "Shell"),
+        ]
+        return order.compactMap { kind, title in
+            let group = visible.filter { $0.appKind == kind }
+            guard !group.isEmpty else { return nil }
+            return (kind, title, group.reduce(Int64(0)) { $0 + $1.sizeBytes }, group)
+        }
+    }
+
+    @ViewBuilder
+    private var storageSections: some View {
+        ForEach(storageGroups, id: \.kind) { group in
+            Section {
+                ForEach(group.apps) { appRow($0) }
+            } header: {
+                HStack(spacing: Space.sm) {
+                    Text(group.title)
+                    Spacer(minLength: Space.sm)
+                    Text(ByteCountFormatter.string(fromByteCount: group.total, countStyle: .file))
+                        .monospacedDigit()
+                }
+            }
+        }
     }
 
     private var pending: [DiscoveredApp] {
@@ -217,7 +267,7 @@ struct AppList: View {
     var body: some View {
         @Bindable var model = model
         return Group {
-            if page != .health && model.listViewMode == .table {
+            if page != .health && page != .storage && model.listViewMode == .table {
                 tableView
             } else {
             List(selection: $model.selection) {
@@ -233,7 +283,9 @@ struct AppList: View {
                 }
                 .accessibilityLabel("Showing only apps from \(folder)")
             }
-            if page == .health {
+            if page == .storage {
+                storageSections
+            } else if page == .health {
                 if !healthBroken.isEmpty {
                     Section("Broken Links (\(healthBroken.count))") {
                         ForEach(healthBroken) { appRow($0) }
@@ -341,6 +393,16 @@ struct AppList: View {
                         Button("Clear") { model.sourceFolderFilter = nil }
                             .buttonStyle(.borderedProminent)
                     }
+                } else if page == .updates {
+                    ContentUnavailableView {
+                        Label("No Updates Available", systemImage: page.symbol)
+                    } description: {
+                        Text("Everything found is up to date.")
+                    } actions: {
+                        Button("Check for Updates") { model.checkForUpdates() }
+                            .buttonStyle(.borderedProminent)
+                        Button("Scan Now") { model.scanNow() }
+                    }
                 } else {
                     ContentUnavailableView {
                         Label(emptyTitle, systemImage: page.symbol)
@@ -373,8 +435,8 @@ struct AppList: View {
                 Button { model.toggleListViewMode() } label: {
                     Image(systemName: model.listViewMode == .list ? "tablecells" : "list.bullet")
                 }
-                .disabled(page == .health)
-                .help(page == .health ? "Health always shows as a list"
+                .disabled(page == .health || page == .storage)
+                .help(page == .health || page == .storage ? "This page always shows as a list"
                       : (model.listViewMode == .list ? "Show as Table" : "Show as List"))
                 .accessibilityLabel(model.listViewMode == .list ? "Show as Table" : "Show as List")
             }
@@ -475,7 +537,7 @@ struct AppRow: View {
 
     /// The Kind word appears only on mixed pages (S-044) — on a Kind
     /// page it would repeat the page title on every row.
-    private var showsKind: Bool { page == .all || page == .favorites }
+    private var showsKind: Bool { page == .all || page == .favorites || page == .updates }
 
     var body: some View {
         HStack(spacing: Space.sm) {
@@ -510,7 +572,8 @@ struct AppRow: View {
     private var caption: some View {
         let showPinned = app.appKind == .brew && app.isPinned
         let showDependency = app.appKind == .brew && app.brewDepsFetched && !app.installedOnRequest
-        if showsKind || app.version != "—" || !app.summary.isEmpty || showPinned || showDependency || app.isCore {
+        if showsKind || app.version != "—" || !app.summary.isEmpty || showPinned || showDependency || app.isCore
+            || (page == .storage && app.sizeBytes > 0) {
             HStack(spacing: Space.xs) {
                 if showsKind {
                     Text(app.appKind.label)
@@ -549,6 +612,12 @@ struct AppRow: View {
                     Image(systemName: "shield.fill")
                         .foregroundStyle(Palette.accentText)
                         .help("Core app")
+                }
+                if page == .storage, app.sizeBytes > 0 {
+                    // On Storage the size is the point of the row (S-045).
+                    Text(ByteCountFormatter.string(fromByteCount: app.sizeBytes, countStyle: .file))
+                        .monospacedDigit()
+                        .layoutPriority(1)
                 }
             }
             .font(.caption)

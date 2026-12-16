@@ -1102,6 +1102,46 @@ UX:
   whether or not the star is visible; the favorite action remains
   in the detail pane and row context menu
 
+## M16 — Sidebar structure
+
+### S-045 Grouped sidebar, smart Updates page, Storage page
+As the user, I find things in the sidebar the way I think about them:
+Library (All Apps, Favorites, Updates Available) for everyday views,
+Sources (Apps, Homebrew, npm, Swift Packages, Swift Binaries, Shell)
+for where packages came from, and Maintenance (Health, Storage) for
+housekeeping — with outdated packages one click away, badged.
+Screens: updates-light.png, storage-light.png, brew-light.png (sections)
+Depends: S-010, S-018, S-044
+Acceptance:
+- [self] Page counts: Updates Available counts exactly the apps
+  whose `isOutdated` is true (checked npm + brew-reported), and the
+  page lists exactly those; Storage counts every found app.
+- [snap] The sidebar groups pages under Library / Sources /
+  Maintenance section headers in that order; the Updates count is
+  accent-colored when non-zero; the Swift page is titled "Swift
+  Binaries" (its tooltip names `~/.swiftpm/bin`, distinct from
+  Swift Packages checkouts) and the Shell tooltip says what Shell
+  holds (unmanaged scripts/binaries in bin folders).
+- [snap] Storage groups all found apps by Kind, largest first within
+  each group, with each group's total size in its section header;
+  an empty store shows the usual empty state.
+- [snap] Updates Available with nothing outdated shows "No Updates
+  Available" with a Check for Updates action.
+Status: done
+
+UX:
+- Flow: sidebar section -> page -> (Updates) act on each outdated
+  package from its detail pane; (Storage) spot the disk hogs by
+  group total, then select to inspect
+- Surface: sidebar sections (S-010's pages); Storage reuses the
+  list + detail surfaces, grouped like Health
+- States: Updates badge accent only when the count is non-zero;
+  Storage groups with no apps are omitted
+- Words: section headers "Library", "Sources", "Maintenance";
+  pages "Updates Available", "Storage", "Swift Binaries"
+- Access: section headers are in VoiceOver order; counts keep
+  their full labels; Storage rows are the usual selectable rows
+
 ## Later
 - S-040 Open-source release: final name and bundle ID, notarized DMG,
   README with screenshots. Preceded by a full `mac-design` audit pass

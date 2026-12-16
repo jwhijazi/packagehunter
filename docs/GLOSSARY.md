@@ -25,6 +25,9 @@ for milestone 1; later stories add terms before they are built.
 | Pinned | A Homebrew package `brew pin` holds back from upgrades until unpinned | Locked, frozen |
 | Dependency (installed as) | A Homebrew package that arrived because something else needs it, not because the user asked for it | Transitive, indirect |
 | Table view | The list as sortable columns (Name, Version, Size, Status), toggled from the toolbar or ⌃⌘T | Grid |
+| Updates Available | The Library page listing everything with a newer version known — checked npm updates and brew-reported outdated formulae/casks | Pending Updates |
+| Storage | The Maintenance page grouping every found app by Kind, largest first, with each group's total size | Disk Usage |
+| Swift Binaries | Commands installed with `swift package install` (`~/.swiftpm/bin`) — the Kind "Swift"; not Swift Packages, which are source checkouts | Swift (page title) |
 
 ## Actions
 

@@ -346,6 +346,13 @@ enum SelfTest {
                         && model.pageCount(.all, among: apps()) == apps().filter { model.isOnPage($0, page: .all) }.count
                         && model.pageCount(.apps, among: apps()) == 0
                         && model.pageCount(.favorites, among: apps()) == apps().filter(\.isStarred).count)
+                check("updates page counts and lists outdated apps; storage counts all",
+                      model.pageCount(.updates, among: apps()) == apps().filter(\.isOutdated).count
+                        && model.visibleApps(from: apps(), page: .updates, searchText: "")
+                            .contains { $0.formula == "gh" }
+                        && model.pageCount(.storage, among: apps()) == apps().count
+                        && model.visibleApps(from: apps(), page: .storage, searchText: "").first?.sizeBytes
+                            == apps().map(\.sizeBytes).max())
                 context.delete(ghApp)
                 try? context.save()
             }
