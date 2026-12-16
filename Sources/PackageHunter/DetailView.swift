@@ -353,28 +353,45 @@ struct AppDetail: View {
                 }
                 Section {
                     DisclosureGroup(isExpanded: $technicalExpanded) {
+                        // Copy affordances stay only on Path and
+                        // Source Folder — the values you'd paste into
+                        // a terminal (user-directed, S-046 follow-up).
                         LabeledContent("Kind") {
-                            copyable(app.appKind.label, key: fieldKey("kind", app))
+                            Text(app.appKind.label).textSelection(.enabled)
                         }
                         LabeledContent("Path") {
                             copyable(app.path, key: fieldKey("path", app))
                         }
                         LabeledContent("Source Folder") {
-                            Button { model.sourceFolderFilter = app.sourceFolder } label: {
-                                Text(app.sourceFolder)
-                                    .lineLimit(1)
-                                    .truncationMode(.middle)
+                            HStack(spacing: Space.xs) {
+                                Button { model.sourceFolderFilter = app.sourceFolder } label: {
+                                    Text(app.sourceFolder)
+                                        .lineLimit(1)
+                                        .truncationMode(.middle)
+                                }
+                                .buttonStyle(.plain)
+                                .help("Show only apps from this folder")
+                                .accessibilityLabel("Show only apps from this folder")
+                                Button {
+                                    copyField(app.sourceFolder, key: fieldKey("sourceFolder", app))
+                                } label: {
+                                    let copied = copiedField == fieldKey("sourceFolder", app)
+                                    Image(systemName: copied ? "checkmark" : "doc.on.doc")
+                                        .font(.caption)
+                                        .foregroundStyle(copied ? Palette.accentText : .secondary)
+                                        .opacity(copied ? 1 : 0.45)
+                                }
+                                .buttonStyle(.borderless)
+                                .help(copiedField == fieldKey("sourceFolder", app) ? "Copied" : "Copy source folder")
+                                .accessibilityLabel("Copy source folder")
                             }
-                            .buttonStyle(.plain)
-                            .help("Show only apps from this folder")
-                            .accessibilityLabel("Show only apps from this folder")
                         }
                         LabeledContent("Entry Type") {
-                            copyable(app.entryKind.label, key: fieldKey("entryType", app))
+                            Text(app.entryKind.label).textSelection(.enabled)
                         }
                         if app.entryKind == .symlink {
                             LabeledContent("Symlink Target") {
-                                copyable(app.symlinkTarget, key: fieldKey("symlink", app))
+                                Text(app.symlinkTarget).textSelection(.enabled)
                             }
                         }
                         if app.isBrokenSymlink {
@@ -384,7 +401,7 @@ struct AppDetail: View {
                         }
                         if app.appKind == .brew && !app.formula.isEmpty && app.formula != app.name {
                             LabeledContent(app.isCask ? "Cask" : "Formula") {
-                                copyable(app.formula, key: fieldKey("formula", app))
+                                Text(app.formula).textSelection(.enabled)
                             }
                         }
                     } label: {
