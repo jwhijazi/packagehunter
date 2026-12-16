@@ -141,3 +141,34 @@ func processRunnerLargeOutput() async throws {
     #expect(output.exitCode == 0)
     #expect(output.stdout.count == 200000)
 }
+
+@Test("brew installed details: license, tap, caveats, install time, services (S-046)")
+func brewInstalledDetails() {
+    let json = #"{"formulae":[{"name":"hello","desc":"GNU hello","homepage":"https://gnu.org","license":"GPL-3.0-or-later","tap":"homebrew/core","caveats":"Prints a greeting.","versions":{"stable":"2.12.3"},"linked_keg":"2.12.3","installed":[{"version":"2.12.3","time":1795000000,"installed_on_request":false,"runtime_dependencies":[]}]}],"casks":[{"token":"alt-tab","version":"11.11.0","installed":"11.11.0","installed_time":1797055740,"tap":"homebrew/cask","caveats":"Needs Accessibility permission.","artifacts":[]}]}"#
+    let services = ManagerCommands.parseBrewServices(Data(#"[{"name":"hello","status":"started"}]"#.utf8))
+    #expect(services == ["hello": "started"])
+    let packages = ManagerCommands.parseBrewInstalled(Data(json.utf8), services: services)
+    #expect(packages.count == 2)
+    #expect(packages[0].license == "GPL-3.0-or-later")
+    #expect(packages[0].tap == "homebrew/core")
+    #expect(packages[0].caveats == "Prints a greeting.")
+    #expect(packages[0].installedAt == Date(timeIntervalSince1970: 1_795_000_000))
+    #expect(packages[0].service == "started")
+    #expect(packages[1].tap == "homebrew/cask")
+    #expect(packages[1].caveats == "Needs Accessibility permission.")
+    #expect(packages[1].installedAt == Date(timeIntervalSince1970: 1_797_055_740))
+    #expect(packages[1].license.isEmpty)
+    #expect(ManagerCommands.parseBrewServices(Data("[]".utf8)).isEmpty)
+    #expect(ManagerCommands.brewServicesCommand(brew: "/opt/homebrew/bin/brew").arguments
+        == ["services", "list", "--json"])
+}
+
+@Test("brew info parses license, tap, caveats, and install time (S-046)")
+func brewInfoDetails() {
+    let json = #"{"formulae":[{"name":"hello","desc":"GNU hello","license":"GPL-3.0-or-later","tap":"homebrew/core","caveats":"  Prints a greeting.  ","installed":[{"time":1795000000,"installed_on_request":true}]}]}"#
+    let parsed = ManagerCommands.parseBrewInfo(Data(json.utf8))
+    #expect(parsed.license == "GPL-3.0-or-later")
+    #expect(parsed.tap == "homebrew/core")
+    #expect(parsed.caveats == "Prints a greeting.")
+    #expect(parsed.installedAt == Date(timeIntervalSince1970: 1_795_000_000))
+}

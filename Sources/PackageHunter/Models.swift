@@ -53,6 +53,14 @@ final class DiscoveredApp {
     /// Installed on request vs as a dependency (S-044, brew only);
     /// only meaningful once `brewDepsFetched` is true.
     var installedOnRequest: Bool = true
+    /// License, tap, caveats, install time, linked service, and
+    /// source repository (S-046 detail pane fields).
+    var license: String = ""
+    var tap: String = ""
+    var caveats: String = ""
+    var installedAt: Date?
+    var service: String = ""
+    var repositoryURL: String = ""
     var isStarred: Bool = false
     var createdAt: Date = Date.now
     /// A stable id for links, sync, and the agent CLI.
@@ -81,6 +89,12 @@ final class DiscoveredApp {
         latestVersion = scanned.latestVersion
         isPinned = scanned.isPinned
         installedOnRequest = scanned.installedOnRequest
+        license = scanned.license
+        tap = scanned.tap
+        caveats = scanned.caveats
+        installedAt = scanned.installedAt
+        service = scanned.service
+        repositoryURL = scanned.repositoryURL
         if let data = try? JSONEncoder().encode(scanned.executablePaths),
            let text = String(data: data, encoding: .utf8) {
             executablePathsJSON = text
@@ -174,7 +188,9 @@ final class DiscoveredApp {
                    isCore: isCore, formula: formula, isGitRepo: isGitRepo, isStarred: isStarred,
                    summary: summary, homepage: homepage, executablePaths: executablePaths,
                    isCask: isCask, brewDepsFetched: brewDepsFetched, latestVersion: latestVersion,
-                   isPinned: isPinned, installedOnRequest: installedOnRequest)
+                   isPinned: isPinned, installedOnRequest: installedOnRequest,
+                   license: license, tap: tap, caveats: caveats, installedAt: installedAt,
+                   service: service, repositoryURL: repositoryURL)
     }
 
     var isBrokenSymlink: Bool {
@@ -458,11 +474,17 @@ final class AppModel {
                 // package-shaped (S-043); without a reachable brew
                 // the scanner still groups formulae by Cellar target.
                 var brewPackages: [BrewInstalledPackage] = []
-                if let brew = ManagerCommands.resolveBrew(home: home, sourceFolder: "/opt/homebrew/bin"),
-                   let output = try? await ProcessCommandRunner().run(
-                       ManagerCommands.brewInstalledCommand(brew: brew)),
-                   output.exitCode == 0 {
-                    brewPackages = ManagerCommands.parseBrewInstalled(Data(output.stdout.utf8))
+                if let brew = ManagerCommands.resolveBrew(home: home, sourceFolder: "/opt/homebrew/bin") {
+                    let runner = ProcessCommandRunner()
+                    var services: [String: String] = [:]
+                    if let serviceOutput = try? await runner.run(ManagerCommands.brewServicesCommand(brew: brew)),
+                       serviceOutput.exitCode == 0 {
+                        services = ManagerCommands.parseBrewServices(Data(serviceOutput.stdout.utf8))
+                    }
+                    if let output = try? await runner.run(ManagerCommands.brewInstalledCommand(brew: brew)),
+                       output.exitCode == 0 {
+                        brewPackages = ManagerCommands.parseBrewInstalled(Data(output.stdout.utf8), services: services)
+                    }
                 }
                 return FolderScanner(folders: folders, brewPackages: brewPackages).scan { count in
                     Task { @MainActor in self.scannedCount = count }
@@ -478,6 +500,7 @@ final class AppModel {
         scanErrorLines = result.unreadableFolders.map { "Couldn't read \($0)" }
         scannedCount = result.apps.count
         isScanning = false
+        autoCheckUpdatesIfNeeded()
     }
 
     /// Replace every stored app with a fresh scan. Stars and uuids
@@ -496,6 +519,11 @@ final class AppModel {
         let summaryByPath = Dictionary(existing.map { ($0.path, $0.summary) }, uniquingKeysWith: { first, _ in first })
         let homepageByPath = Dictionary(existing.map { ($0.path, $0.homepage) }, uniquingKeysWith: { first, _ in first })
         let executablesByPath = Dictionary(existing.map { ($0.path, $0.executablePaths) }, uniquingKeysWith: { first, _ in first })
+        let detailsByPath = Dictionary(existing.map { row in
+            (row.path, (license: row.license, tap: row.tap, caveats: row.caveats,
+                        installedAt: row.installedAt, service: row.service,
+                        repositoryURL: row.repositoryURL))
+        }, uniquingKeysWith: { first, _ in first })
         let checkedByPath = Dictionary(existing.map { ($0.path, $0.lastCheckedAt) }, uniquingKeysWith: { first, _ in first })
         let selectedUUID = selection
 
@@ -520,7 +548,17 @@ final class AppModel {
             if app.executablePaths.isEmpty, let keptExecutables = executablesByPath[item.path], !keptExecutables.isEmpty {
                 app.setExecutablePaths(keptExecutables)
             }
+            if let kept = detailsByPath[item.path] {
+                if app.license.isEmpty { app.license = kept.license }
+                if app.tap.isEmpty { app.tap = kept.tap }
+                if app.caveats.isEmpty { app.caveats = kept.caveats }
+                if app.installedAt == nil { app.installedAt = kept.installedAt }
+                if app.service.isEmpty { app.service = kept.service }
+                if app.repositoryURL.isEmpty { app.repositoryURL = kept.repositoryURL }
+            }
             if let checked = checkedByPath[item.path] { app.lastCheckedAt = checked }
+            // A brew-backed scan just asked brew: its row is checked now.
+            if item.kind == .brew && item.brewDepsFetched { app.lastCheckedAt = .now }
             context.insert(app)
             inserted.append(app)
         }
@@ -774,7 +812,8 @@ final class AppModel {
     /// three) and stored on the row thereafter.
     func fetchBrewSummary(_ app: DiscoveredApp, runner: any CommandRunning = ProcessCommandRunner()) async {
         guard app.appKind == .brew, summaryLoadingUUID == nil, brewDepsLoadingUUID == nil,
-              app.summary.isEmpty || app.homepage.isEmpty || !app.brewDepsFetched,
+              app.summary.isEmpty || app.homepage.isEmpty || !app.brewDepsFetched
+                || app.license.isEmpty || app.tap.isEmpty,
               let brewPath = managerPath(for: app) else { return }
         if app.summary.isEmpty { summaryLoadingUUID = app.uuid }
         if !app.brewDepsFetched { brewDepsLoadingUUID = app.uuid }
@@ -786,6 +825,11 @@ final class AppModel {
             if parsed.outdated, !parsed.latestVersion.isEmpty { app.latestVersion = parsed.latestVersion }
             app.isPinned = parsed.pinned
             if let onRequest = parsed.installedOnRequest { app.installedOnRequest = onRequest }
+            if app.license.isEmpty { app.license = parsed.license }
+            if app.tap.isEmpty { app.tap = parsed.tap }
+            if app.caveats.isEmpty { app.caveats = parsed.caveats }
+            if let installedAt = parsed.installedAt, app.installedAt == nil { app.installedAt = installedAt }
+            app.lastCheckedAt = .now
             if !parsed.dependencies.isEmpty, app.dependencyTree.isEmpty {
                 if let data = try? JSONEncoder().encode(parsed.dependencies),
                    let text = String(data: data, encoding: .utf8) {
@@ -803,8 +847,126 @@ final class AppModel {
 
     func requestBrewSummary(_ app: DiscoveredApp) {
         guard app.appKind == .brew,
-              app.summary.isEmpty || app.homepage.isEmpty || !app.brewDepsFetched else { return }
+              app.summary.isEmpty || app.homepage.isEmpty || !app.brewDepsFetched
+                || app.license.isEmpty || app.tap.isEmpty else { return }
         Task { @MainActor in await self.fetchBrewSummary(app) }
+    }
+
+    // MARK: - Detail fields backfill (S-046)
+
+    /// True in self-test or snapshot runs: no automatic network or
+    /// brew calls, so captures stay deterministic.
+    static var isAutomatedRun: Bool {
+        SelfTest.requested || ProcessInfo.processInfo.environment["APP_SNAPSHOT"] != nil
+    }
+
+    /// Auto-check stale npm apps on launch and after scans (S-046).
+    /// `performCheck` respects the hour cache, so this never hammers
+    /// the registry.
+    func autoCheckUpdatesIfNeeded() {
+        guard !Self.isAutomatedRun, !isCheckingUpdates else { return }
+        checkForUpdates()
+    }
+
+    /// Fill S-046 fields (license, tap, caveats, install date, service,
+    /// license etc.) on brew rows stored before those existed — one
+    /// `brew info --installed` + `brew services list` call, no rescan.
+    func backfillBrewDetailsIfNeeded() {
+        guard !Self.isAutomatedRun else { return }
+        let context = container.mainContext
+        let rows = ((try? context.fetch(FetchDescriptor<DiscoveredApp>())) ?? [])
+            .filter { $0.appKind == .brew }
+        guard rows.contains(where: { $0.tap.isEmpty || $0.installedAt == nil || !$0.brewDepsFetched }),
+              let brewPath = ManagerCommands.resolveBrew(
+                home: URL(filePath: NSHomeDirectory()), sourceFolder: "/opt/homebrew/bin") else { return }
+        Task { @MainActor in
+            _ = await self.performBrewBackfill(runner: ProcessCommandRunner(), brewPath: brewPath)
+        }
+    }
+
+    /// Merge one brew installed/services answer into stored brew rows.
+    /// Returns how many rows were updated (S-046).
+    @discardableResult
+    func performBrewBackfill(runner: any CommandRunning, brewPath: String) async -> Int {
+        var services: [String: String] = [:]
+        if let serviceOutput = try? await runner.run(ManagerCommands.brewServicesCommand(brew: brewPath)),
+           serviceOutput.exitCode == 0 {
+            services = ManagerCommands.parseBrewServices(Data(serviceOutput.stdout.utf8))
+        }
+        guard let output = try? await runner.run(ManagerCommands.brewInstalledCommand(brew: brewPath)),
+              output.exitCode == 0 else { return 0 }
+        let packages = ManagerCommands.parseBrewInstalled(Data(output.stdout.utf8), services: services)
+        guard !packages.isEmpty else { return 0 }
+        let context = container.mainContext
+        let rows = (try? context.fetch(FetchDescriptor<DiscoveredApp>())) ?? []
+        let brewRows = rows.filter { $0.appKind == .brew }
+        var updated = 0
+        for package in packages {
+            for row in brewRows where row.formula == package.name && row.isCask == package.isCask {
+                if row.summary.isEmpty { row.summary = package.summary }
+                if row.homepage.isEmpty { row.homepage = package.homepage }
+                row.license = package.license
+                row.tap = package.tap
+                row.caveats = package.caveats
+                row.installedAt = package.installedAt
+                row.service = package.service
+                row.latestVersion = package.latestVersion
+                row.isPinned = package.pinned
+                row.installedOnRequest = package.installedOnRequest
+                if !package.dependencies.isEmpty || !row.brewDepsFetched {
+                    if let data = try? JSONEncoder().encode(package.dependencies),
+                       let text = String(data: data, encoding: .utf8) {
+                        row.dependenciesJSON = text
+                        row.cachedDependencyTree = nil
+                        row.cachedDependencyNames = nil
+                    }
+                }
+                row.brewDepsFetched = true
+                row.lastCheckedAt = .now
+                updated += 1
+            }
+        }
+        if updated > 0 { try? context.save() }
+        return updated
+    }
+
+    /// Backfill repository URLs (npm `repository`, Swift package
+    /// origin remote) and npm licenses for rows stored before S-046.
+    func refreshRepositories() {
+        let context = container.mainContext
+        let apps = (try? context.fetch(FetchDescriptor<DiscoveredApp>())) ?? []
+        var changed = false
+        for app in apps where app.repositoryURL.isEmpty || (app.appKind == .npm && app.license.isEmpty) {
+            let computedRepository: String
+            let computedLicense: String
+            switch app.appKind {
+            case .npm:
+                let target = app.symlinkTarget.isEmpty ? app.path : app.symlinkTarget
+                if let folder = ManagerCommands.packageFolder(forPath: target) {
+                    let folderURL = URL(filePath: folder)
+                    computedRepository = FolderScanner.npmRepository(packageFolder: folderURL)
+                    computedLicense = FolderScanner.npmLicense(packageFolder: folderURL)
+                } else {
+                    computedRepository = ""
+                    computedLicense = ""
+                }
+            case .swiftPackage:
+                computedRepository = FolderScanner.gitRemoteHomepage(at: URL(filePath: app.path)) ?? ""
+                computedLicense = ""
+            default:
+                computedRepository = ""
+                computedLicense = ""
+            }
+            if app.repositoryURL.isEmpty, !computedRepository.isEmpty {
+                app.repositoryURL = computedRepository
+                changed = true
+            }
+            if app.license.isEmpty, !computedLicense.isEmpty {
+                app.license = computedLicense
+                changed = true
+            }
+        }
+        if changed { try? context.save() }
     }
 
     /// Fill in summaries for rows stored before summaries existed

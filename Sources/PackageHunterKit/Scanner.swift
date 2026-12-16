@@ -94,6 +94,19 @@ public struct ScannedApp: Codable, Sendable, Equatable {
     public var isPinned: Bool
     /// Installed on request vs as a dependency (S-044, brew only).
     public var installedOnRequest: Bool
+    /// Formula/package license (brew, npm manifest, S-046); empty unknown.
+    public var license: String
+    /// Homebrew tap (`homebrew/core`), S-046.
+    public var tap: String
+    /// Brew's caveats text, S-046.
+    public var caveats: String
+    /// Install time from brew's receipt, S-046.
+    public var installedAt: Date?
+    /// Linked `brew services` status (e.g. "started"), S-046.
+    public var service: String
+    /// Source repository URL: npm `repository`, Swift package origin
+    /// remote (S-046) — the release-notes / repository link target.
+    public var repositoryURL: String
 
     public init(name: String, kind: AppKind, path: String, sourceFolder: String,
                 entryType: EntryType, symlinkTarget: String = "", version: String = "—",
@@ -101,7 +114,9 @@ public struct ScannedApp: Codable, Sendable, Equatable {
                 runtimeRequirement: String = "", isCore: Bool = false, formula: String = "",
                 isGitRepo: Bool = false, isStarred: Bool = false, summary: String = "", homepage: String = "",
                 executablePaths: [String] = [], isCask: Bool = false, brewDepsFetched: Bool = false,
-                latestVersion: String = "", isPinned: Bool = false, installedOnRequest: Bool = true) {
+                latestVersion: String = "", isPinned: Bool = false, installedOnRequest: Bool = true,
+                license: String = "", tap: String = "", caveats: String = "",
+                installedAt: Date? = nil, service: String = "", repositoryURL: String = "") {
         self.name = name
         self.kind = kind
         self.path = path
@@ -124,6 +139,12 @@ public struct ScannedApp: Codable, Sendable, Equatable {
         self.latestVersion = latestVersion
         self.isPinned = isPinned
         self.installedOnRequest = installedOnRequest
+        self.license = license
+        self.tap = tap
+        self.caveats = caveats
+        self.installedAt = installedAt
+        self.service = service
+        self.repositoryURL = repositoryURL
     }
 }
 
@@ -347,6 +368,11 @@ public struct FolderScanner: Sendable {
                 apps[index].latestVersion = package.latestVersion
                 apps[index].isPinned = package.pinned
                 apps[index].installedOnRequest = package.installedOnRequest
+                apps[index].license = package.license
+                apps[index].tap = package.tap
+                apps[index].caveats = package.caveats
+                apps[index].installedAt = package.installedAt
+                apps[index].service = package.service
                 continue
             }
             let path = package.cellarPath.isEmpty ? "\(prefix)/Cellar/\(package.name)" : package.cellarPath
@@ -362,7 +388,9 @@ public struct FolderScanner: Sendable {
                                               sourceFolder: sourceFolder, symlinkTarget: ""),
                 formula: package.name, summary: package.summary, homepage: package.homepage,
                 brewDepsFetched: true, latestVersion: package.latestVersion,
-                isPinned: package.pinned, installedOnRequest: package.installedOnRequest))
+                isPinned: package.pinned, installedOnRequest: package.installedOnRequest,
+                license: package.license, tap: package.tap, caveats: package.caveats,
+                installedAt: package.installedAt, service: package.service))
         }
 
         for package in brewPackages where package.isCask {
@@ -393,6 +421,11 @@ public struct FolderScanner: Sendable {
                 apps[index].latestVersion = package.latestVersion
                 apps[index].isPinned = package.pinned
                 apps[index].installedOnRequest = package.installedOnRequest
+                apps[index].license = package.license
+                apps[index].tap = package.tap
+                apps[index].caveats = package.caveats
+                apps[index].installedAt = package.installedAt
+                apps[index].service = package.service
                 continue
             }
             guard seenPaths.insert(path).inserted else { continue }
@@ -407,7 +440,9 @@ public struct FolderScanner: Sendable {
                 formula: package.name, summary: package.summary, homepage: package.homepage,
                 executablePaths: executables, isCask: true, brewDepsFetched: true,
                 latestVersion: package.latestVersion, isPinned: package.pinned,
-                installedOnRequest: package.installedOnRequest))
+                installedOnRequest: package.installedOnRequest,
+                license: package.license, tap: package.tap, caveats: package.caveats,
+                installedAt: package.installedAt, service: package.service))
         }
     }
 
@@ -472,7 +507,8 @@ public struct FolderScanner: Sendable {
                                           sourceFolder: dir.deletingLastPathComponent().path, symlinkTarget: ""),
             isGitRepo: isGit,
             summary: Self.readmeSummary(in: dir),
-            homepage: Self.gitRemoteHomepage(at: dir) ?? Self.readmeHomepage(in: dir) ?? ""
+            homepage: Self.gitRemoteHomepage(at: dir) ?? Self.readmeHomepage(in: dir) ?? "",
+            repositoryURL: Self.gitRemoteHomepage(at: dir) ?? ""
         )
     }
 
@@ -588,6 +624,8 @@ public struct FolderScanner: Sendable {
         var dependencies: [DependencyNode] = []
         var runtimeRequirement = ""
         var formula = ""
+        var license = ""
+        var repositoryURL = ""
 
         switch kind {
         case .swiftPackage:
@@ -604,6 +642,8 @@ public struct FolderScanner: Sendable {
         case .npm:
             if let npmPackage {
                 homepage = Self.npmHomepage(packageFolder: npmPackage.folder)
+                license = Self.npmLicense(packageFolder: npmPackage.folder)
+                repositoryURL = Self.npmRepository(packageFolder: npmPackage.folder)
                 name = ItemTitle.clean(npmPackage.name)
                 if fileManager.fileExists(atPath: npmPackage.folder.path) {
                     sizeBytes = folderSize(npmPackage.folder)
@@ -649,7 +689,8 @@ public struct FolderScanner: Sendable {
             isStarred: false,
             summary: summaryAfterScan(kind: kind, entryType: entryType, entry: entry,
                                       packageFolder: npmPackage?.folder, summary: summary),
-            homepage: homepage.isEmpty && entryType == .script ? Self.scriptHomepage(at: entry) : homepage
+            homepage: homepage.isEmpty && entryType == .script ? Self.scriptHomepage(at: entry) : homepage,
+            license: license, repositoryURL: repositoryURL
         )
     }
 
@@ -808,6 +849,53 @@ public struct FolderScanner: Sendable {
             return normalized
         }
         return ""
+    }
+
+    /// A package's source repository URL from its manifest
+    /// `repository` field (normalized), empty when absent (S-046).
+    public static func npmRepository(packageFolder: URL) -> String {
+        let url = packageFolder.appending(path: "package.json")
+        guard let data = try? Data(contentsOf: url),
+              let object = try? JSONSerialization.jsonObject(with: data),
+              let dictionary = object as? [String: Any] else { return "" }
+        if let repository = dictionary["repository"] as? [String: Any],
+           let urlString = repository["url"] as? String,
+           let normalized = normalizedHomepage(urlString) {
+            return normalized
+        }
+        if let repository = dictionary["repository"] as? String,
+           let normalized = normalizedHomepage(repository) {
+            return normalized
+        }
+        return ""
+    }
+
+    /// A package's license from its manifest `license` field: a bare
+    /// string ("MIT") or an object with `type` (S-046).
+    public static func npmLicense(packageFolder: URL) -> String {
+        let url = packageFolder.appending(path: "package.json")
+        guard let data = try? Data(contentsOf: url),
+              let object = try? JSONSerialization.jsonObject(with: data),
+              let dictionary = object as? [String: Any] else { return "" }
+        if let license = dictionary["license"] as? String {
+            return license.trimmingCharacters(in: .whitespacesAndNewlines)
+        }
+        if let license = dictionary["license"] as? [String: Any],
+           let type = license["type"] as? String {
+            return type.trimmingCharacters(in: .whitespacesAndNewlines)
+        }
+        return ""
+    }
+
+    /// Where release notes live for a repository URL: GitHub's
+    /// `/releases` page, or nil when no known host matches (S-046).
+    public static func releaseNotesURL(repository: String) -> String? {
+        let trimmed = repository.hasSuffix("/") ? String(repository.dropLast()) : repository
+        guard let host = URL(string: trimmed)?.host?.lowercased() else { return nil }
+        if host == "github.com" || host == "www.github.com" {
+            return trimmed + "/releases"
+        }
+        return nil
     }
 
     /// The `description` field of a package's manifest, if any.

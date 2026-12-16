@@ -1142,6 +1142,56 @@ UX:
 - Access: section headers are in VoiceOver order; counts keep
   their full labels; Storage rows are the usual selectable rows
 
+## M17 — Detail pane: useful fields first
+
+### S-046 Detail pane leads with useful fields, collapses technical ones
+As the user, I open a package and see what matters — version with a
+checked time, clickable homepage/source links, license, tap, install
+date, how it was installed, size, caveats, services, and clickable
+dependency navigation — while paths and symlink trivia fold away.
+Screens: all-light.png, brew-light.png (detail pane)
+Depends: S-006, S-043, S-044
+Acceptance:
+- [unit] `brew info --installed` / `brew info` parse license, tap,
+  caveats, install time, and linked service status (`brew services
+  list --json`); npm manifests parse license and repository URL;
+  GitHub repositories yield a `/releases` release-notes link.
+- [self] Version and Latest Version render together (`4.1.1_1 →
+  4.2.0` only when outdated) with a relative "checked … ago"
+  caption when `lastCheckedAt` exists; launch auto-checks stale npm
+  apps (cache respected) and brew rows carry the scan time as their
+  checked time; selecting a dependency name selects the matching
+  found package.
+- [snap] The detail pane leads with the description, version/checked
+  line, clickable Homepage / Release Notes (npm) or Repository
+  (Swift package), License, Tap, Installed date, Install Origin
+  (dependency vs on request for brew), Size, Installed Executables,
+  Caveats, Service when present; technical fields (Kind, Path,
+  Source Folder, Entry Type, Symlink Target, Formula/Cask) live in
+  a collapsed "Technical Details" section.
+- [snap] "Depends On" and "Used By" are separate sections; found
+  packages in the dependency tree are clickable and navigate to
+  their own detail. Values are selectable and click-to-copy with
+  Copied feedback.
+Status: done
+
+UX:
+- Flow: select a package -> useful fields up top -> click homepage /
+  release notes / repository to open browser -> click a dependency
+  to jump to it -> open Technical Details only when debugging paths
+  -> click any value to copy it (checkmark confirms)
+- Surface: detail pane grouped Form (S-006's surface), existing
+  sections kept for Actions and Danger Zone
+- States: unchecked shows "Not checked" (rare: auto-check on launch
+  with an hour cache); caveats/service rows appear only when brew
+  reports them; no dependency = "No dependencies"
+- Words: section "Technical Details"; sections "Depends On",
+  "Used By"; links "Release Notes", "Repository"; caption
+  "checked … ago", "Up to date"
+- Access: copyable values are buttons with the value in their label;
+  dependency links are buttons named by the dependency; disclosure
+  of Technical Details is keyboard reachable
+
 ## Later
 - S-040 Open-source release: final name and bundle ID, notarized DMG,
   README with screenshots. Preceded by a full `mac-design` audit pass

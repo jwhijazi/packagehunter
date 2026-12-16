@@ -41,13 +41,27 @@ public struct BrewInstalledPackage: Equatable, Sendable {
     /// True when the user asked for it; false when it arrived as
     /// another package's dependency.
     public var installedOnRequest: Bool
+    /// Formula license (e.g. "MIT"), when brew reports one (S-046).
+    public var license: String
+    /// Formula/cask tap (`homebrew/core`, `homebrew/cask`).
+    public var tap: String
+    /// Brew's caveats text, trimmed; empty when none.
+    public var caveats: String
+    /// When brew installed this version (from the install receipt /
+    /// cask installed_time), nil when brew didn't say.
+    public var installedAt: Date?
+    /// Linked `brew services` status when the package has a service
+    /// running (e.g. "started"); empty otherwise.
+    public var service: String
 
     public init(name: String, isCask: Bool, version: String, summary: String = "",
                 homepage: String = "", dependencies: [DependencyNode] = [],
                 cellarPath: String = "", artifactPaths: [String] = [],
                 executablePaths: [String] = [], outdated: Bool = false,
                 latestVersion: String = "", pinned: Bool = false,
-                installedOnRequest: Bool = true) {
+                installedOnRequest: Bool = true, license: String = "",
+                tap: String = "", caveats: String = "",
+                installedAt: Date? = nil, service: String = "") {
         self.name = name
         self.isCask = isCask
         self.version = version
@@ -61,6 +75,47 @@ public struct BrewInstalledPackage: Equatable, Sendable {
         self.latestVersion = latestVersion
         self.pinned = pinned
         self.installedOnRequest = installedOnRequest
+        self.license = license
+        self.tap = tap
+        self.caveats = caveats
+        self.installedAt = installedAt
+        self.service = service
+    }
+}
+
+/// The first package parsed from a `brew info --json=v2` document
+/// (S-041 summary, S-042 homepage, S-043 dependencies, S-044 status,
+/// S-046 license/tap/caveats/install time).
+public struct BrewInfoParsed: Equatable, Sendable {
+    public var desc: String?
+    public var homepage: String?
+    public var dependencies: [DependencyNode]
+    public var outdated: Bool
+    public var latestVersion: String
+    public var pinned: Bool
+    public var installedOnRequest: Bool?
+    public var license: String
+    public var tap: String
+    public var caveats: String
+    public var installedAt: Date?
+
+    public init(desc: String? = nil, homepage: String? = nil,
+                dependencies: [DependencyNode] = [], outdated: Bool = false,
+                latestVersion: String = "", pinned: Bool = false,
+                installedOnRequest: Bool? = nil, license: String = "",
+                tap: String = "", caveats: String = "",
+                installedAt: Date? = nil) {
+        self.desc = desc
+        self.homepage = homepage
+        self.dependencies = dependencies
+        self.outdated = outdated
+        self.latestVersion = latestVersion
+        self.pinned = pinned
+        self.installedOnRequest = installedOnRequest
+        self.license = license
+        self.tap = tap
+        self.caveats = caveats
+        self.installedAt = installedAt
     }
 }
 

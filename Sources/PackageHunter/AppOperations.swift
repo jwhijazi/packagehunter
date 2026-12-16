@@ -30,12 +30,7 @@ extension AppModel {
         guard !isCheckingUpdates else { return }
         let context = container.mainContext
         let all = (try? context.fetch(FetchDescriptor<DiscoveredApp>())) ?? []
-        let targets = all.filter { app in
-            guard app.appKind == .npm else { return false }
-            if let onlyUUID { return app.uuid == onlyUUID }
-            guard let checked = app.lastCheckedAt else { return true }
-            return Date.now.timeIntervalSince(checked) >= VersionChecker.cacheLifetime
-        }
+        let targets = Self.updateCheckTargets(all, onlyUUID: onlyUUID, force: force)
         guard !targets.isEmpty else { return }
         isCheckingUpdates = true
         checkDoneCount = 0
@@ -70,6 +65,20 @@ extension AppModel {
         }
         isCheckingUpdates = false
         checkTask = nil
+    }
+
+    /// Which npm rows an update check should ask the registry about:
+    /// never-checked ones, and ones older than the cache lifetime.
+    /// The launch auto-check uses this so cached answers are reused
+    /// (S-046). Exposed for the self-test.
+    static func updateCheckTargets(_ all: [DiscoveredApp], onlyUUID: UUID? = nil,
+                                   force: Bool = false, now: Date = .now) -> [DiscoveredApp] {
+        all.filter { app in
+            guard app.appKind == .npm else { return false }
+            if let onlyUUID { return app.uuid == onlyUUID }
+            guard let checked = app.lastCheckedAt else { return true }
+            return now.timeIntervalSince(checked) >= VersionChecker.cacheLifetime
+        }
     }
 
     // MARK: - Quick search (S-037)

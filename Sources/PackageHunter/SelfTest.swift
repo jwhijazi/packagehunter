@@ -30,6 +30,19 @@ private struct FakeRunner: CommandRunning {
     }
 }
 
+private struct RoutingFakeRunner: CommandRunning {
+    var box: CommandBox
+    var routes: [String: String]
+
+    func run(_ command: ManagerCommand) async throws -> CommandOutput {
+        await MainActor.run { box.record(command) }
+        if let out = routes[command.arguments.joined(separator: " ")] {
+            return CommandOutput(exitCode: 0, stdout: out, stderr: "")
+        }
+        return CommandOutput(exitCode: 1, stdout: "", stderr: "unexpected command")
+    }
+}
+
 private struct FailingFetcher: RegistryFetching {
     func registryData(package: String) async throws -> Data {
         throw VersionCheckError.offline
@@ -356,6 +369,39 @@ enum SelfTest {
                 context.delete(ghApp)
                 try? context.save()
             }
+
+            // S-046: brew detail backfill fills license, tap, caveats,
+            // install date, service, origin, and dependencies on a
+            // stored row that predates those fields.
+            model.insertScanned(ScannedApp(name: "hello", kind: .brew, path: "/opt/homebrew/Cellar/hello/2.12.3",
+                                            sourceFolder: "/opt/homebrew/bin", entryType: .packageFolder,
+                                            version: "2.12.3", formula: "hello"))
+            let infoJSON = #"{"formulae":[{"name":"hello","desc":"GNU hello","homepage":"https://www.gnu.org/software/hello/","license":"GPL-3.0-or-later","tap":"homebrew/core","caveats":"Prints a greeting.","outdated":false,"pinned":false,"linked_keg":"2.12.3","installed":[{"version":"2.12.3","time":1795000000,"installed_on_request":false,"runtime_dependencies":[{"full_name":"pkg-config","version":"0.29.2"}]}]}],"casks":[]}"#
+            let routeBox = CommandBox()
+            let router = RoutingFakeRunner(box: routeBox, routes: [
+                "services list --json": #"[{"name":"hello","status":"started"}]"#,
+                "info --json=v2 --installed": infoJSON,
+            ])
+            let backfilledCount = await model.performBrewBackfill(runner: router, brewPath: "/fixture/bin/brew")
+            let backfilled = apps().first { $0.formula == "hello" && $0.path.hasSuffix("hello/2.12.3") }
+            check("brew detail backfill fills license, tap, caveats, install time, service, origin",
+                  backfilledCount == 1 && backfilled?.license == "GPL-3.0-or-later"
+                    && backfilled?.tap == "homebrew/core"
+                    && backfilled?.caveats == "Prints a greeting."
+                    && backfilled?.installedAt == Date(timeIntervalSince1970: 1_795_000_000)
+                    && backfilled?.service == "started" && backfilled?.installedOnRequest == false
+                    && backfilled?.dependencyTree.map(\.name) == ["pkg-config"]
+                    && backfilled?.lastCheckedAt != nil)
+            if let backfilled { context.delete(backfilled); try? context.save() }
+            // Update check target selection respects the hour cache (S-046).
+            let freshCheck = DiscoveredApp(scanned: ScannedApp(name: "freshcheck", kind: .npm, path: "/tmp/ph-self/fresh", sourceFolder: "/tmp/ph-self", entryType: .binary))
+            freshCheck.lastCheckedAt = .now
+            let staleCheck = DiscoveredApp(scanned: ScannedApp(name: "stalecheck", kind: .npm, path: "/tmp/ph-self/stale", sourceFolder: "/tmp/ph-self", entryType: .binary))
+            staleCheck.lastCheckedAt = .now.addingTimeInterval(-7200)
+            let neverCheck = DiscoveredApp(scanned: ScannedApp(name: "nevercheck", kind: .npm, path: "/tmp/ph-self/never", sourceFolder: "/tmp/ph-self", entryType: .binary))
+            check("update check targets skip fresh rows and include stale and never-checked",
+                  AppModel.updateCheckTargets([freshCheck, staleCheck, neverCheck]).map(\.name)
+                    == ["stalecheck", "nevercheck"])
 
             model.insertScanned(ScannedApp(name: "deadlink", kind: .shell, path: "/tmp/ph-self/bin/deadlink",
                                             sourceFolder: "/tmp/ph-self/bin", entryType: .symlink,

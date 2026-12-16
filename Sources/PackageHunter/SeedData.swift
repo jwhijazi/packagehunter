@@ -26,7 +26,9 @@ enum SeedData {
                 entryType: .symlink, symlinkTarget: "\(fnm)/lib/node_modules/typescript/bin/tsc",
                 version: "5.9.3", sizeBytes: 39_000_000, runtimeRequirement: "node >=14.17",
                 summary: "TypeScript is a language for application scale JavaScript development",
-                homepage: "https://www.typescriptlang.org"),
+                homepage: "https://www.typescriptlang.org",
+                license: "Apache-2.0",
+                repositoryURL: "https://github.com/microsoft/TypeScript"),
             ScannedApp(
                 name: "eslint", kind: .npm,
                 path: "\(fnm)/bin/eslint", sourceFolder: "\(fnm)/bin",
@@ -53,13 +55,22 @@ enum SeedData {
                     DependencyNode(name: "gettext", version: "0.25.1", installed: true),
                     DependencyNode(name: "pcre2", version: "10.47", installed: true),
                 ],
-                formula: "git", executablePaths: ["/opt/homebrew/bin/git"], brewDepsFetched: true),
+                formula: "git",
+                summary: "Distributed revision control system",
+                homepage: "https://git-scm.com",
+                executablePaths: ["/opt/homebrew/bin/git"], brewDepsFetched: true,
+                license: "GPL-2.0-or-later", tap: "homebrew/core",
+                caveats: "The Tcl/Tk GUIs (e.g. gitk, git-gui) are now in the git-gui formula.",
+                installedAt: Date(timeIntervalSince1970: 1_795_000_000)),
             ScannedApp(
                 name: "hello", kind: .brew,
                 path: "/opt/homebrew/Cellar/hello/2.12.3", sourceFolder: "/opt/homebrew/bin",
                 entryType: .packageFolder,
                 version: "2.12.3", sizeBytes: 193_300, formula: "hello",
-                executablePaths: ["/opt/homebrew/bin/hello"], brewDepsFetched: true),
+                executablePaths: ["/opt/homebrew/bin/hello"], brewDepsFetched: true,
+                license: "GPL-3.0-or-later", tap: "homebrew/core",
+                caveats: "This formula installs the GNU hello example program.",
+                installedAt: Date(timeIntervalSince1970: 1_795_100_000)),
             ScannedApp(
                 name: "git", kind: .shell,
                 path: "/Users/jalal/bin/git", sourceFolder: "/Users/jalal/bin",
@@ -115,6 +126,19 @@ enum SeedData {
             eslint.lastCheckedAt = .now
             eslint.summary = "The pluggable linting utility for JavaScript and JSX"
             eslint.homepage = "https://github.com/eslint/eslint"
+            eslint.repositoryURL = "https://github.com/eslint/eslint"
+            eslint.license = "MIT"
+        }
+        // Every npm/brew row has been checked at some point (S-046):
+        // "Not checked" should be rare, so the snapshot samples it once.
+        for app in inserted where app.appKind == .brew || app.appKind == .npm {
+            app.lastCheckedAt = .now.addingTimeInterval(-300)
+            if app.appKind == .npm && app.latestVersion.isEmpty {
+                app.latestVersion = app.version
+            }
+        }
+        if let eslint = inserted.first(where: { $0.name == "eslint" }) {
+            eslint.lastCheckedAt = .now.addingTimeInterval(-120)
         }
         // Status badges (S-044): a pinned formula, a dependency-installed
         // one; git is also outdated so Updates Available is non-empty (S-045).

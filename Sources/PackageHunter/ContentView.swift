@@ -26,8 +26,11 @@ struct ContentView: View {
             model.refreshCoreMarking()
             model.refreshSummaries()
             model.refreshHomepages()
+            model.refreshRepositories()
             model.refreshHealth()
             model.scanOnLaunchIfNeeded()
+            model.backfillBrewDetailsIfNeeded()
+            model.autoCheckUpdatesIfNeeded()
         }
     }
 

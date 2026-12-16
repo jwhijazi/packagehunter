@@ -145,3 +145,20 @@ func brewInfoParsing() {
     #expect(ManagerCommands.brewInfoCommand(brew: "/opt/homebrew/bin/brew", formula: "alt-tab", isCask: true).arguments
         == ["info", "--json=v2", "--cask", "alt-tab"])
 }
+
+@Test("npm manifest yields license and repository; GitHub releases link builds (S-046)")
+func npmLicenseRepository() {
+    let fx = Fixture()
+    defer { fx.cleanup() }
+    fx.write("pkg/package.json",
+             #"{"name":"demo","version":"1.0.0","license":"MIT","repository":{"type":"git","url":"git+https://github.com/acme/demo.git"}}"#)
+    let folder = fx.url("pkg")
+    #expect(FolderScanner.npmLicense(packageFolder: folder) == "MIT")
+    #expect(FolderScanner.npmRepository(packageFolder: folder) == "https://github.com/acme/demo")
+    #expect(FolderScanner.releaseNotesURL(repository: "https://github.com/acme/demo")
+        == "https://github.com/acme/demo/releases")
+    #expect(FolderScanner.releaseNotesURL(repository: "https://example.com/demo") == nil)
+    fx.write("pkg2/package.json", #"{"name":"demo2","version":"1.0.0","license":{"type":"Apache-2.0"},"repository":"git@github.com:acme/demo2.git"}"#)
+    #expect(FolderScanner.npmLicense(packageFolder: fx.url("pkg2")) == "Apache-2.0")
+    #expect(FolderScanner.npmRepository(packageFolder: fx.url("pkg2")) == "https://github.com/acme/demo2")
+}

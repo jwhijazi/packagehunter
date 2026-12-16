@@ -1,3 +1,4 @@
+import AppKit
 import PackageHunterKit
 import SwiftData
 import SwiftUI
@@ -9,6 +10,17 @@ struct AppDetail: View {
     /// The app whose path was just copied, for the button's
     /// "Copied" feedback (reverts after a moment).
     @State private var copiedUUID: UUID?
+    /// Which field value was just click-copied, for its checkmark
+    /// feedback (S-046).
+    @State private var copiedField: String?
+    /// "Technical Details" starts collapsed (S-046).
+    @State private var technicalExpanded = false
+
+    private static let relativeFormatter: RelativeDateTimeFormatter = {
+        let formatter = RelativeDateTimeFormatter()
+        formatter.unitsStyle = .abbreviated
+        return formatter
+    }()
 
     private var quickAnimation: Animation? { reduceMotion ? nil : Motion.quick }
 
@@ -41,94 +53,106 @@ struct AppDetail: View {
                             }
                         } else if !app.summary.isEmpty {
                             Text(app.summary)
+                                .textSelection(.enabled)
                         }
                     }
                 }
+                // Useful fields first (S-046): version/checked, links,
+                // license, tap, install info, size, badges.
                 Section {
-                    LabeledContent("Kind") { Text(app.appKind.label) }
                     if app.isCore {
                         Label("Core app — PackageHunter won't remove it. Update it with its own manager.", systemImage: "shield")
                             .font(.caption)
                             .foregroundStyle(.secondary)
                     }
-                    LabeledContent("Path") {
-                        Text(app.path)
-                            .lineLimit(1)
-                            .truncationMode(.middle)
-                            .help(app.path)
-                    }
-                    LabeledContent("Source Folder") {
-                        Button { model.sourceFolderFilter = app.sourceFolder } label: {
-                            Text(app.sourceFolder)
-                                .lineLimit(1)
-                                .truncationMode(.middle)
-                        }
-                        .buttonStyle(.plain)
-                        .help("Show only apps from this folder")
-                        .accessibilityLabel("Show only apps from this folder")
-                    }
-                    LabeledContent("Entry Type") { Text(app.entryKind.label) }
-                    if app.entryKind == .symlink {
-                        LabeledContent("Symlink Target") {
-                            Text(app.symlinkTarget)
-                                .lineLimit(1)
-                                .truncationMode(.middle)
-                                .help(app.symlinkTarget)
-                        }
-                    }
-                    if app.isBrokenSymlink {
-                        Label("Symlink target is missing", systemImage: "exclamationmark.triangle")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                    }
-                    LabeledContent("Version") { Text(app.version) }
-                    LabeledContent("Latest Version") {
-                        Text(app.latestVersion.isEmpty ? "Not checked" : app.latestVersion)
-                    }
-                    if !app.homepage.isEmpty {
-                        LabeledContent("Homepage") {
-                            if let url = URL(string: app.homepage) {
-                                Link(destination: url) {
-                                    Text(app.homepage)
-                                        .lineLimit(1)
-                                        .truncationMode(.middle)
-                                }
-                                .help(app.homepage)
-                            } else {
-                                Text(app.homepage)
-                                    .lineLimit(1)
-                                    .truncationMode(.middle)
-                                    .help(app.homepage)
-                            }
-                        }
+                    LabeledContent("Version") {
+                        versionValue(app)
                     }
                     if app.updateAvailable {
                         Label("Update Available", systemImage: "arrow.up.circle")
                             .font(.caption)
                             .foregroundStyle(Palette.accentText)
                     }
+                    if !app.homepage.isEmpty, !(app.appKind == .swiftPackage && app.homepage == app.repositoryURL) {
+                        LabeledContent("Homepage") {
+                            linkValue(app.homepage)
+                        }
+                    }
+                    if app.appKind == .npm {
+                        if let releaseURL = FolderScanner.releaseNotesURL(repository: app.repositoryURL) {
+                            LabeledContent("Release Notes") {
+                                linkValue(releaseURL)
+                            }
+                        } else if !app.repositoryURL.isEmpty, app.repositoryURL != app.homepage {
+                            LabeledContent("Repository") {
+                                linkValue(app.repositoryURL)
+                            }
+                        }
+                    } else if app.appKind == .swiftPackage {
+                        let repo = app.repositoryURL.isEmpty ? app.homepage : app.repositoryURL
+                        if !repo.isEmpty {
+                            LabeledContent("Repository") {
+                                linkValue(repo)
+                            }
+                        }
+                    }
+                    if !app.license.isEmpty {
+                        LabeledContent("License") {
+                            copyable(app.license, key: fieldKey("license", app))
+                        }
+                    }
+                    if !app.tap.isEmpty {
+                        LabeledContent("Tap") {
+                            copyable(app.tap, key: fieldKey("tap", app))
+                        }
+                    }
+                    if let installedAt = app.installedAt {
+                        LabeledContent("Installed") {
+                            copyable(installedAt.formatted(date: .abbreviated, time: .shortened),
+                                     display: installedAt.formatted(date: .abbreviated, time: .shortened),
+                                     key: fieldKey("installedAt", app))
+                        }
+                    }
+                    if app.appKind == .brew && app.brewDepsFetched {
+                        LabeledContent("Installed As") {
+                            Text(app.installedOnRequest ? "On request" : "Dependency")
+                                .help(app.installedOnRequest
+                                      ? "You asked Homebrew to install this package"
+                                      : "Installed because another package needs it")
+                        }
+                    }
                     LabeledContent("Size on Disk") {
                         if app.sizeBytes > 0 {
-                            Text(ByteCountFormatter.string(fromByteCount: app.sizeBytes, countStyle: .file))
+                            let text = ByteCountFormatter.string(fromByteCount: app.sizeBytes, countStyle: .file)
+                            copyable(text, key: fieldKey("size", app))
                         } else {
                             Text("—").help("Size couldn't be read")
                         }
                     }
                     if !app.runtimeRequirement.isEmpty {
-                        LabeledContent("Needs") { Text(app.runtimeRequirement) }
-                    }
-                    if app.appKind == .brew && !app.formula.isEmpty && app.formula != app.name {
-                        LabeledContent(app.isCask ? "Cask" : "Formula") { Text(app.formula) }
+                        LabeledContent("Needs") {
+                            copyable(app.runtimeRequirement, key: fieldKey("needs", app))
+                        }
                     }
                     if !app.executablePaths.isEmpty {
                         let names = app.executablePaths
                             .map { ($0 as NSString).lastPathComponent }
                             .joined(separator: ", ")
                         LabeledContent("Installed Executables") {
-                            Text(names)
-                                .lineLimit(3)
-                                .help(names)
+                            copyable(names, key: fieldKey("executables", app), lineLimit: 3)
                         }
+                    }
+                    if !app.service.isEmpty {
+                        LabeledContent("Service") {
+                            copyable(app.service, key: fieldKey("service", app))
+                        }
+                    }
+                }
+                if !app.caveats.isEmpty {
+                    Section("Caveats") {
+                        Text(app.caveats)
+                            .font(.callout)
+                            .textSelection(.enabled)
                     }
                 }
                 Section("Actions") {
@@ -236,7 +260,7 @@ struct AppDetail: View {
                             .foregroundStyle(.red)
                     }
                 }
-                Section("Dependencies") {
+                Section("Depends On") {
                     if model.brewDepsLoadingUUID == app.uuid {
                         HStack(spacing: Space.sm) {
                             ProgressView().controlSize(.small)
@@ -246,15 +270,15 @@ struct AppDetail: View {
                     } else {
                         dependencyRows(app.dependencyTree, depth: 0)
                     }
+                }
+                Section("Used By") {
                     if dependents.isEmpty {
                         Text("Nothing else found depends on this")
                             .foregroundStyle(.secondary)
                     } else {
-                        Text("Used By")
-                            .font(.subheadline.weight(.semibold))
                         ForEach(dependents) { dependent in
                             Button {
-                                model.sidebar = .all
+                                model.sidebar = AppModel.sidebarPage(for: dependent.appKind)
                                 model.selection = dependent.uuid
                             } label: {
                                 HStack {
@@ -270,9 +294,53 @@ struct AppDetail: View {
                         }
                     }
                 }
+                Section {
+                    DisclosureGroup(isExpanded: $technicalExpanded) {
+                        LabeledContent("Kind") {
+                            copyable(app.appKind.label, key: fieldKey("kind", app))
+                        }
+                        LabeledContent("Path") {
+                            copyable(app.path, key: fieldKey("path", app))
+                        }
+                        LabeledContent("Source Folder") {
+                            Button { model.sourceFolderFilter = app.sourceFolder } label: {
+                                Text(app.sourceFolder)
+                                    .lineLimit(1)
+                                    .truncationMode(.middle)
+                            }
+                            .buttonStyle(.plain)
+                            .help("Show only apps from this folder")
+                            .accessibilityLabel("Show only apps from this folder")
+                        }
+                        LabeledContent("Entry Type") {
+                            copyable(app.entryKind.label, key: fieldKey("entryType", app))
+                        }
+                        if app.entryKind == .symlink {
+                            LabeledContent("Symlink Target") {
+                                copyable(app.symlinkTarget, key: fieldKey("symlink", app))
+                            }
+                        }
+                        if app.isBrokenSymlink {
+                            Label("Symlink target is missing", systemImage: "exclamationmark.triangle")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        }
+                        if app.appKind == .brew && !app.formula.isEmpty && app.formula != app.name {
+                            LabeledContent(app.isCask ? "Cask" : "Formula") {
+                                copyable(app.formula, key: fieldKey("formula", app))
+                            }
+                        }
+                    } label: {
+                        Text("Technical Details")
+                    }
+                }
             }
             .formStyle(.grouped)
-            .task(id: app.uuid) { model.requestBrewSummary(app) }
+            .task(id: app.uuid) {
+                technicalExpanded = false
+                copiedField = nil
+                model.requestBrewSummary(app)
+            }
             .confirmationDialog("Remove \(app.name)?", isPresented: Binding(
                 get: { model.removeConfirmationUUID == app.uuid },
                 set: { if !$0 { model.removeConfirmationUUID = nil } }
@@ -296,6 +364,118 @@ struct AppDetail: View {
             ContentUnavailableView("No Selection", systemImage: "sidebar.right")
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
+    }
+
+    private func fieldKey(_ name: String, _ app: DiscoveredApp) -> String {
+        "\(app.uuid.uuidString)-\(name)"
+    }
+
+    private func supportsUpdateCheck(_ app: DiscoveredApp) -> Bool {
+        app.appKind == .npm || app.appKind == .brew
+    }
+
+    /// Version and latest together when outdated, plus a live
+    /// "checked … ago" caption (S-046).
+    @ViewBuilder
+    private func versionValue(_ app: DiscoveredApp) -> some View {
+        VStack(alignment: .trailing, spacing: Space.xs) {
+            if app.isOutdated {
+                Text("\(app.version) → \(app.latestVersion)")
+                    .fontWeight(.semibold)
+                    .foregroundStyle(Palette.accentText)
+            } else {
+                Text(app.version)
+            }
+            if let checked = app.lastCheckedAt {
+                let relative = Self.relativeFormatter.localizedString(for: checked, relativeTo: .now)
+                Text((!app.isOutdated && supportsUpdateCheck(app) ? "Up to date · checked " : "checked ") + relative)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            } else if supportsUpdateCheck(app) {
+                Text("Not checked")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func linkValue(_ url: String) -> some View {
+        if let destination = URL(string: url) {
+            Link(destination: destination) {
+                Text(url)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+            }
+            .help(url)
+        } else {
+            Text(url)
+                .lineLimit(1)
+                .truncationMode(.middle)
+                .help(url)
+        }
+    }
+
+    /// A field value: click to copy, checkmark confirms for a moment;
+    /// also selectable and available from the context menu (S-046).
+    @ViewBuilder
+    private func copyable(_ text: String, key: String, lineLimit: Int = 1) -> some View {
+        copyable(text, display: text, key: key, lineLimit: lineLimit)
+    }
+
+    @ViewBuilder
+    private func copyable(_ text: String, display: String, key: String, lineLimit: Int = 1) -> some View {
+        let copied = copiedField == key
+        HStack(spacing: Space.xs) {
+            Text(display)
+                .lineLimit(lineLimit)
+                .truncationMode(.middle)
+                .textSelection(.enabled)
+            Image(systemName: copied ? "checkmark" : "doc.on.doc")
+                .font(.caption)
+                .foregroundStyle(copied ? Palette.accentText : .secondary)
+                .opacity(copied ? 1 : 0.45)
+        }
+        .contentShape(Rectangle())
+        .onTapGesture { copyField(text, key: key) }
+        .contextMenu {
+            Button("Copy") { copyField(text, key: key) }
+        }
+        .help(copied ? "Copied" : "Click to copy")
+        .animation(quickAnimation, value: copiedField)
+    }
+
+    private func copyField(_ text: String, key: String) {
+        let pasteboard = NSPasteboard.general
+        pasteboard.clearContents()
+        pasteboard.setString(text, forType: .string)
+        withAnimation(quickAnimation) { copiedField = key }
+        Task { @MainActor in
+            try? await Task.sleep(for: .seconds(1.5))
+            if copiedField == key {
+                withAnimation(quickAnimation) { copiedField = nil }
+            }
+        }
+    }
+
+    /// Found packages a dependency name could mean, best kind first:
+    /// a brew formula for brew rows, then npm, Swift packages, Swift
+    /// binaries, shell commands, apps (S-046 navigation).
+    private func dependencyMatches(_ name: String) -> [DiscoveredApp] {
+        let order: [AppKind] = [.brew, .npm, .swiftPackage, .swift, .shell, .app]
+        return apps
+            .filter { $0.formula == name || $0.name.localizedCaseInsensitiveCompare(name) == .orderedSame }
+            .sorted { lhs, rhs in
+                let l = order.firstIndex(of: lhs.appKind) ?? order.count
+                let r = order.firstIndex(of: rhs.appKind) ?? order.count
+                return l < r
+            }
+    }
+
+    private func selectDependency(_ name: String) {
+        guard let target = dependencyMatches(name).first else { return }
+        model.sidebar = AppModel.sidebarPage(for: target.appKind)
+        model.selection = target.uuid
     }
 
     private func updateTitle(for app: DiscoveredApp) -> String {
@@ -348,10 +528,14 @@ struct AppDetail: View {
                 .foregroundStyle(.secondary)
         } else {
             ForEach(Array(nodes.enumerated()), id: \.offset) { _, node in
-                DependencyRow(node: node, depth: depth)
+                DependencyRow(
+                    node: node, depth: depth,
+                    isSelectable: { !dependencyMatches($0).isEmpty },
+                    onSelect: selectDependency(_:))
             }
         }
     }
+
     /// Copy the path and show "Copied" on the button for a moment,
     /// then settle back to "Copy Path".
     private func copyPathWithFeedback(_ app: DiscoveredApp) {
@@ -370,14 +554,20 @@ struct AppDetail: View {
 struct DependencyRow: View {
     let node: DependencyNode
     let depth: Int
+    let isSelectable: (String) -> Bool
+    let onSelect: (String) -> Void
     // Only the top level starts expanded. Starting every node expanded
     // and collapsing in onAppear made SwiftUI lay out the whole tree
     // (npm: ~20k rows) on the first frame — the click hang.
     @State private var expanded: Bool
 
-    init(node: DependencyNode, depth: Int) {
+    init(node: DependencyNode, depth: Int,
+         isSelectable: @escaping (String) -> Bool = { _ in false },
+         onSelect: @escaping (String) -> Void = { _ in }) {
         self.node = node
         self.depth = depth
+        self.isSelectable = isSelectable
+        self.onSelect = onSelect
         _expanded = State(initialValue: depth == 0)
     }
 
@@ -403,16 +593,32 @@ struct DependencyRow: View {
             }
             if expanded {
                 ForEach(Array(node.children.enumerated()), id: \.offset) { _, child in
-                    DependencyRow(node: child, depth: depth + 1)
+                    DependencyRow(node: child, depth: depth + 1,
+                                  isSelectable: isSelectable, onSelect: onSelect)
                 }
             }
         }
         .padding(.leading, CGFloat(depth) * Space.lg)
     }
 
+    @ViewBuilder
+    private var nameLabel: some View {
+        if isSelectable(node.name) {
+            Button { onSelect(node.name) } label: {
+                Text(node.name)
+            }
+            .buttonStyle(.plain)
+            .foregroundStyle(Palette.accentText)
+            .help("Show \(node.name)")
+            .accessibilityLabel("Select \(node.name)")
+        } else {
+            Text(node.name)
+        }
+    }
+
     private var label: some View {
         HStack(spacing: Space.sm) {
-            Text(node.name)
+            nameLabel
             if !node.installed {
                 Text("Not installed")
                     .foregroundStyle(.secondary)

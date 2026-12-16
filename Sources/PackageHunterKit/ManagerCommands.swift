@@ -89,13 +89,40 @@ public enum ManagerCommands {
         ManagerCommand(executable: brew, arguments: ["info", "--json=v2"] + (isCask ? ["--cask"] : []) + [formula])
     }
 
+    /// Ask brew which services are linked (`brew services list --json`),
+    /// for the detail pane's Service row (S-046).
+    public static func brewServicesCommand(brew: String) -> ManagerCommand {
+        ManagerCommand(executable: brew, arguments: ["services", "list", "--json"])
+    }
+
+    /// Parse `brew services list --json` to a formula -> status map
+    /// (e.g. ["redis": "started"]). Empty/malformed output = no services.
+    public static func parseBrewServices(_ data: Data) -> [String: String] {
+        guard let object = try? JSONSerialization.jsonObject(with: data),
+              let entries = object as? [[String: Any]] else { return [:] }
+        var result: [String: String] = [:]
+        for entry in entries {
+            guard let name = entry["name"] as? String, !name.isEmpty else { continue }
+            let status = (entry["status"] as? String) ?? ""
+            if !status.isEmpty { result[name] = status }
+        }
+        return result
+    }
+
+    private static func trimmedString(_ value: Any?) -> String {
+        guard let string = value as? String else { return "" }
+        return string.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
     /// Parse a `brew info --json=v2 --installed` document into one
     /// package per formula and cask (S-043). Formulae carry their
-    /// linked version, desc, homepage, runtime dependencies, and
-    /// Cellar path (from the install receipt's sbom path); casks
-    /// carry their token, artifact targets (`.app` bundles), and
-    /// binary artifacts.
-    public static func parseBrewInstalled(_ data: Data) -> [BrewInstalledPackage] {
+    /// linked version, desc, homepage, runtime dependencies, license,
+    /// tap, caveats, install time, and Cellar path (from the install
+    /// receipt's sbom path); casks carry their token, artifact
+    /// targets (`.app` bundles), binary artifacts, caveats, tap, and
+    /// install time. `services` (from `parseBrewServices`) fills the
+    /// linked-service status per name (S-046).
+    public static func parseBrewInstalled(_ data: Data, services: [String: String] = [:]) -> [BrewInstalledPackage] {
         guard let object = try? JSONSerialization.jsonObject(with: data),
               let document = object as? [String: Any] else { return [] }
         let formulae = document["formulae"] as? [[String: Any]] ?? []
@@ -122,6 +149,9 @@ public enum ManagerCommands {
                 URL(filePath: $0).deletingLastPathComponent().path
             } ?? ""
             let outdated = formula["outdated"] as? Bool ?? false
+            let installedAt = (chosen?["time"] as? NSNumber).map {
+                Date(timeIntervalSince1970: $0.doubleValue)
+            }
             packages.append(BrewInstalledPackage(
                 name: name, isCask: false,
                 version: (chosen?["version"] as? String) ?? linked ?? stable ?? "—",
@@ -132,7 +162,12 @@ public enum ManagerCommands {
                 outdated: outdated,
                 latestVersion: outdated ? (stable ?? "") : "",
                 pinned: formula["pinned"] as? Bool ?? false,
-                installedOnRequest: chosen?["installed_on_request"] as? Bool ?? true))
+                installedOnRequest: chosen?["installed_on_request"] as? Bool ?? true,
+                license: trimmedString(formula["license"]),
+                tap: (formula["tap"] as? String) ?? "",
+                caveats: trimmedString(formula["caveats"]),
+                installedAt: installedAt,
+                service: services[name] ?? ""))
         }
         for cask in casks {
             guard let token = cask["token"] as? String, !token.isEmpty else { continue }
@@ -158,6 +193,9 @@ public enum ManagerCommands {
                 executablePaths += paths("binary")
             }
             let outdated = cask["outdated"] as? Bool ?? false
+            let installedAt = (cask["installed_time"] as? NSNumber).map {
+                Date(timeIntervalSince1970: $0.doubleValue)
+            }
             packages.append(BrewInstalledPackage(
                 name: token, isCask: true,
                 version: (cask["installed"] as? String) ?? (cask["version"] as? String) ?? "—",
@@ -167,7 +205,11 @@ public enum ManagerCommands {
                 outdated: outdated,
                 latestVersion: outdated ? (cask["version"] as? String ?? "") : "",
                 pinned: cask["pinned"] as? Bool ?? false,
-                installedOnRequest: true))
+                installedOnRequest: true,
+                tap: (cask["tap"] as? String) ?? "",
+                caveats: trimmedString(cask["caveats"]),
+                installedAt: installedAt,
+                service: services[token] ?? ""))
         }
         return packages
     }
@@ -177,9 +219,7 @@ public enum ManagerCommands {
     /// from a `brew info --json=v2` document (S-041 summary, S-042
     /// link, S-043 dependencies). Cask documents (from `--cask`)
     /// are read from `casks` instead of `formulae`.
-    public static func parseBrewInfo(_ data: Data) -> (desc: String?, homepage: String?, dependencies: [DependencyNode],
-                                                       outdated: Bool, latestVersion: String, pinned: Bool,
-                                                       installedOnRequest: Bool?) {
+    public static func parseBrewInfo(_ data: Data) -> BrewInfoParsed {
         struct Document: Decodable {
             struct Entry: Decodable {
                 var desc: String?
@@ -187,15 +227,26 @@ public enum ManagerCommands {
                 var outdated: Bool?
                 var pinned: Bool?
                 var version: String?
+                var license: String?
+                var tap: String?
+                var caveats: String?
+                var installedTime: Int?
+                var installedAt: Date? { installedTime.map { Date(timeIntervalSince1970: TimeInterval($0)) } }
                 var versions: Versions?
                 var installed: [Installed]?
+                enum CodingKeys: String, CodingKey {
+                    case desc, homepage, outdated, pinned, version, license, tap, caveats, versions, installed
+                    case installedTime = "installed_time"
+                }
                 struct Versions: Decodable { var stable: String? }
                 struct Installed: Decodable {
                     var runtimeDependencies: [Dep]?
                     var installedOnRequest: Bool?
+                    var time: Int?
                     enum CodingKeys: String, CodingKey {
                         case runtimeDependencies = "runtime_dependencies"
                         case installedOnRequest = "installed_on_request"
+                        case time
                     }
                     struct Dep: Decodable { var full_name: String?; var version: String? }
                 }
@@ -212,8 +263,8 @@ public enum ManagerCommands {
             }
         }
         guard let document = try? JSONDecoder().decode(Document.self, from: data),
-              let first = (document.formulae.first ?? document.casks.first) else { return (nil, nil, [], false, "", false, nil) }
-        let desc = first.desc?.trimmingCharacters(in: .whitespacesAndNewlines)
+              let first = (document.formulae.first ?? document.casks.first) else { return BrewInfoParsed() }
+        let trimmedDesc = first.desc?.trimmingCharacters(in: .whitespacesAndNewlines)
         let deps = (first.installed?.first?.runtimeDependencies ?? []).map { dep in
             let raw = dep.full_name ?? ""
             let name = raw.split(separator: "/").last.map(String.init) ?? raw
@@ -221,8 +272,18 @@ public enum ManagerCommands {
         }
         let outdated = first.outdated ?? false
         let latest = outdated ? (first.versions?.stable ?? first.version ?? "") : ""
-        return (desc?.isEmpty == false ? desc : nil, first.homepage, deps,
-                outdated, latest, first.pinned ?? false, first.installed?.first?.installedOnRequest)
+        let caveats = (first.caveats ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        let installedAt = first.installed?.first?.time.map {
+            Date(timeIntervalSince1970: TimeInterval($0))
+        } ?? first.installedAt
+        return BrewInfoParsed(
+            desc: trimmedDesc?.isEmpty == false ? trimmedDesc : nil,
+            homepage: first.homepage, dependencies: deps,
+            outdated: outdated, latestVersion: latest,
+            pinned: first.pinned ?? false,
+            installedOnRequest: first.installed?.first?.installedOnRequest,
+            license: (first.license ?? "").trimmingCharacters(in: .whitespacesAndNewlines),
+            tap: first.tap ?? "", caveats: caveats, installedAt: installedAt)
     }
 
     public static func parseBrewInfoDescription(_ data: Data) -> String? {
