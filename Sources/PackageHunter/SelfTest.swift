@@ -479,12 +479,20 @@ enum SelfTest {
                         && PackageAction.remove.isAvailable(for: stateApp, model: model)
                         && !PackageAction.pin.isAvailable(for: stateApp, model: model)
                         && !PackageAction.openHomepage.isAvailable(for: stateApp, model: model))
+                check("row context menu offers exactly the applicable actions",
+                      PackageAction.contextActions(for: stateApp, model: model)
+                        == [.update, .favorite, .reveal, .copyPath, .remove])
                 stateApp.isCore = true
                 stateApp.homepage = "https://example.com/state-a"
                 try? context.save()
                 check("core apps lose remove; a homepage enables Open Homepage",
                       !PackageAction.remove.isAvailable(for: stateApp, model: model)
-                        && PackageAction.openHomepage.isAvailable(for: stateApp, model: model))
+                        && PackageAction.openHomepage.isAvailable(for: stateApp, model: model)
+                        && PackageAction.contextActions(for: stateApp, model: model)
+                            == [.update, .favorite, .reveal, .copyPath, .openHomepage])
+                check("a populated store opens from cache; only an empty store scans on launch",
+                      !ScanPolicy.shouldScanOnLaunch(existingCount: 120, hasScannedThisLaunch: false)
+                        && ScanPolicy.shouldScanOnLaunch(existingCount: 0, hasScannedThisLaunch: false))
                 context.delete(stateApp)
                 try? context.save()
             }

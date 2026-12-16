@@ -271,6 +271,27 @@ struct AppList: View {
         healthBroken.isEmpty && healthShadowed.isEmpty && healthUnlinked.isEmpty
     }
 
+    /// One first-scan placeholder row (S-050).
+    @ViewBuilder
+    private var skeletonRow: some View {
+        HStack(spacing: Space.sm) {
+            RoundedRectangle(cornerRadius: Radius.sm, style: .continuous)
+                .fill(Color.secondary.opacity(0.12))
+                .frame(width: 28, height: 28)
+            VStack(alignment: .leading, spacing: Space.xs) {
+                Capsule()
+                    .fill(Color.secondary.opacity(0.12))
+                    .frame(width: 120, height: Space.sm)
+                Capsule()
+                    .fill(Color.secondary.opacity(0.12))
+                    .frame(width: 80, height: Space.xs)
+            }
+            Spacer(minLength: Space.sm)
+        }
+        .padding(.vertical, Space.xs)
+        .accessibilityHidden(true)
+    }
+
     /// Grouped sections for the normal list (S-048).
     @ViewBuilder
     private func groupedSections(_ groups: [(title: String, apps: [DiscoveredApp])]) -> some View {
@@ -619,6 +640,12 @@ Group {
                         .foregroundStyle(.secondary)
                 }
                 .padding(.vertical, Space.xs)
+            }
+            if model.isScanning && visible.isEmpty {
+                // First-scan skeletons (S-050): placeholder rows while
+                // the empty store fills; replaced by real rows at the
+                // end of the scan. Hidden from VoiceOver.
+                ForEach(0..<8, id: \.self) { _ in skeletonRow }
             }
             if let groups = visibleGroups {
                 groupedSections(groups)

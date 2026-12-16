@@ -162,28 +162,29 @@ enum PackageAction: String, CaseIterable, Identifiable {
         }
     }
 
-    /// The row context-menu contents: every available action on the
-    /// package, ending with destructive Remove (S-049).
+    /// The actions a row's context menu offers, in order, filtered
+    /// to what applies to this package (S-050): Update, Favorite,
+    /// Reveal, Copy Path, Open Homepage, Remove. (Check and Pin
+    /// live in the header bar/overflow and Package menu instead.)
+    static func contextActions(for app: DiscoveredApp, model: AppModel) -> [PackageAction] {
+        var result: [PackageAction] = []
+        if PackageAction.update.isAvailable(for: app, model: model) { result.append(.update) }
+        result.append(.favorite)
+        result.append(.reveal)
+        result.append(.copyPath)
+        if PackageAction.openHomepage.isAvailable(for: app, model: model) {
+            result.append(.openHomepage)
+        }
+        if PackageAction.remove.isAvailable(for: app, model: model) { result.append(.remove) }
+        return result
+    }
+
+    /// The row context-menu contents (S-050).
     @ViewBuilder
     static func contextItems(for app: DiscoveredApp, model: AppModel) -> some View {
-        if PackageAction.update.isAvailable(for: app, model: model) {
-            menuItem(.update, for: app, model: model)
-        }
-        if PackageAction.check.isAvailable(for: app, model: model) {
-            menuItem(.check, for: app, model: model)
-        }
-        menuItem(.reveal, for: app, model: model)
-        menuItem(.copyPath, for: app, model: model)
-        if PackageAction.openHomepage.isAvailable(for: app, model: model) {
-            menuItem(.openHomepage, for: app, model: model)
-        }
-        if PackageAction.pin.isAvailable(for: app, model: model) {
-            menuItem(.pin, for: app, model: model)
-        }
-        menuItem(.favorite, for: app, model: model)
-        if PackageAction.remove.isAvailable(for: app, model: model) {
-            Divider()
-            menuItem(.remove, for: app, model: model)
+        ForEach(contextActions(for: app, model: model)) { action in
+            if action == .remove { Divider() }
+            menuItem(action, for: app, model: model)
         }
     }
 }

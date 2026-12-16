@@ -1335,6 +1335,39 @@ UX:
 - Access: icon-only controls are ≥28pt with help + labels; the
   up-to-date status reads as one VoiceOver phrase
 
+## M21 — Row menus and first-scan experience
+
+### S-050 Applicable-only row context menu; skeleton first scan over cached results
+As the user, I right-click any row and see only the actions that
+apply to that package — Update, Favorite, Reveal, Copy Path, Open
+Homepage, Remove — and on first launch I see skeleton rows with
+progress while the initial scan runs, after which results are
+cached so the app opens instantly on the stored list.
+Screens: all-light.png (scanning skeleton via APP_FORCE_SCANNING=1)
+Depends: S-003, S-007, S-049
+Acceptance:
+- [self] `contextActions` for an outdated npm package without a
+  homepage is exactly [update, favorite, reveal, copyPath, remove];
+  a Core package with a homepage drops remove and gains
+  openHomepage; scan policy still scans only an empty store.
+- [snap] With scanning forced and an empty store, the list shows
+  spinner + "Scanning… N found" and skeleton rows instead of the
+  empty state; with results present the list is unchanged.
+Status: done
+
+UX:
+- Flow: right-click a row -> only applicable actions -> run;
+  first launch -> skeletons + progress -> rows replace them ->
+  later launches open on the cached store with no scan
+- Surface: row context menus (List, Table, Health, Storage);
+  list body on first scan
+- States: applicable set varies per row (pinned brew has no
+  Update, Core has no Remove, no homepage URL hides Open Homepage)
+- Words: menu items keep PackageAction titles ("Remove from
+  Favorites" when starred)
+- Access: skeleton rows are hidden from VoiceOver; the scanning
+  row announces count as before
+
 ## Later
 - S-040 Open-source release: final name and bundle ID, notarized DMG,
   README with screenshots. Preceded by a full `mac-design` audit pass
