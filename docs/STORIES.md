@@ -1368,6 +1368,62 @@ UX:
 - Access: skeleton rows are hidden from VoiceOver; the scanning
   row announces count as before
 
+## M22 — Cleanup pass and Bun
+
+### S-051 List/detail cleanup: no duplicated status, consistent copy affordances
+As the user, the detail pane doesn't repeat itself: the header
+action bar owns update status, so the Version field shows just the
+version; and copy glyphs remain only on Path and Source Folder.
+Screens: all-light.png, brew-light.png (detail fields)
+Depends: S-046, S-049
+Acceptance:
+- [snap] The Version field shows only the installed version (no
+  old→new arrow, no checked caption, no Update Available label —
+  the header slot carries all of that); Tap, Installed Executables,
+  and Service are plain selectable text; the batch panel has no
+  "Actions" heading.
+Status: done
+
+UX:
+- Flow: unchanged; one owner per fact (header = status, fields =
+  facts, Technical Details = paths with copy)
+- Surface: detail fields section; batch panel
+- States: unchanged otherwise
+- Words: no new words; removed duplication only
+- Access: values remain selectable text
+
+### S-052 Bun packages: own Kind, own manager routing
+As a Bun user, I see `bun add -g` packages on their own Bun page
+with version, dependencies, and summaries, and I can check, update
+(`bun add -g <pkg>@latest`), and remove (`bun remove -g <pkg>`)
+them through Bun itself — not npm, whose prefix is unrelated.
+Screens: bun-light.png (seeded cowsay)
+Depends: S-005, S-016, S-018, S-019, S-021
+Acceptance:
+- [unit] A bin link in `~/.bun/bin` (or any scanned folder) whose
+  target resolves into `<bun>/install/global/node_modules/<pkg>`
+  classifies Kind Bun with manifest version/deps/summary/name;
+  the `bun` binary itself stays Shell/Core.
+- [unit] Bun commands are exactly `bun add -g <pkg>@latest` and
+  `bun remove -g <pkg>`, with `bun` resolved sibling-first, then
+  `~/.bun/bin`, then Homebrew prefixes — never PATH.
+- [self] Update/remove/check flows route Bun rows to Bun (fake
+  runner), latest-version checks include Bun rows against the npm
+  registry, and the Sidebar gains a Bun page under Sources.
+- [manual] Deferred (no Bun on this Mac): install Bun, `bun add -g
+  cowsay`, rescan — it lists on the Bun page; update/remove through
+  the app work and the next scan shows no trace.
+Status: done
+
+UX:
+- Flow: scan -> Bun page (or All Apps) -> select -> header slot
+  check/update as npm -> trash confirms `bun remove -g <pkg>`
+- Surface: sidebar Sources gains "Bun" between npm and Swift
+  Packages; Kind label "Bun"; detail fields identical to npm
+- States: no Bun installed = an empty Bun page with Scan Now
+- Words: Kind/page "Bun"
+- Access: same labels/announcements as npm rows
+
 ## Later
 - S-040 Open-source release: final name and bundle ID, notarized DMG,
   README with screenshots. Preceded by a full `mac-design` audit pass

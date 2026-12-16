@@ -3,6 +3,7 @@ import Foundation
 /// Where a found app came from. Labels are the words the UI shows.
 public enum AppKind: String, Codable, Sendable, CaseIterable {
     case npm
+    case bun
     case shell
     case swift
     case brew
@@ -12,6 +13,7 @@ public enum AppKind: String, Codable, Sendable, CaseIterable {
     public var label: String {
         switch self {
         case .npm: "npm"
+        case .bun: "Bun"
         case .shell: "Shell"
         case .swift: "Swift"
         case .brew: "Homebrew"
@@ -600,7 +602,12 @@ public struct FolderScanner: Sendable {
         } else if brewInfo != nil {
             kind = .brew
         } else if npmPackage != nil {
-            kind = .npm
+            // Bun globals live in `<bun>/install/global/node_modules`
+            // and link from `~/.bun/bin` (S-052): same manifests as
+            // npm, but managed by Bun, not npm.
+            let isBunGlobal = resolved.path.contains("/install/global/node_modules/")
+                || folder.url.path.hasSuffix("/.bun/bin")
+            kind = isBunGlobal ? .bun : .npm
         } else {
             kind = .shell
         }
@@ -639,7 +646,7 @@ public struct FolderScanner: Sendable {
                 version = brewInfo.version
                 sizeBytes = folderSize(URL(filePath: brewInfo.cellarPath, directoryHint: .isDirectory))
             }
-        case .npm:
+        case .npm, .bun:
             if let npmPackage {
                 homepage = Self.npmHomepage(packageFolder: npmPackage.folder)
                 license = Self.npmLicense(packageFolder: npmPackage.folder)
@@ -802,7 +809,7 @@ public struct FolderScanner: Sendable {
                                   packageFolder: URL?, summary: String) -> String {
         if !summary.isEmpty { return summary }
         switch kind {
-        case .npm:
+        case .npm, .bun:
             if let packageFolder { return Self.readmeSummary(in: packageFolder) }
         case .shell where entryType == .script:
             return Self.scriptSummary(at: entry)

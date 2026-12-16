@@ -327,6 +327,34 @@ public enum ManagerCommands {
         return nil
     }
 
+    /// Bring one Bun global package to the registry's latest version
+    /// (S-052): `add -g <pkg>@latest`, the reliable route across
+    /// majors (like npm's install -g above).
+    public static func bunUpdate(bun: String, package: String) -> ManagerCommand {
+        ManagerCommand(executable: bun, arguments: ["add", "-g", "\(package)@latest"])
+    }
+
+    /// Remove one Bun global package through Bun itself (S-052).
+    public static func bunRemove(bun: String, package: String) -> ManagerCommand {
+        ManagerCommand(executable: bun, arguments: ["remove", "-g", package])
+    }
+
+    /// Find the `bun` executable the same way as npm: the sibling in
+    /// the app's own bin folder first, then the default install bin,
+    /// then the fixed Homebrew prefixes. Never PATH.
+    public static func resolveBun(home: URL, sourceFolder: String) -> String? {
+        let fm = FileManager.default
+        func executable(_ path: String) -> String? {
+            fm.isExecutableFile(atPath: path) ? path : nil
+        }
+        if let sibling = executable("\(sourceFolder)/bun") { return sibling }
+        if let installed = executable(home.appending(path: ".bun/bin/bun").path) { return installed }
+        for candidate in ["/opt/homebrew/bin/bun", "/usr/local/bin/bun"] {
+            if let found = executable(candidate) { return found }
+        }
+        return nil
+    }
+
     /// Pull one Swift package checkout fast-forward to its remote.
     public static func gitPullCommand(git: String, path: String) -> ManagerCommand {
         ManagerCommand(executable: git, arguments: ["-C", path, "pull", "--ff-only"])

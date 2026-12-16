@@ -419,6 +419,26 @@ enum SelfTest {
             try? context.save()
             model.clearSelection()
 
+            // Bun globals route update/remove through bun (S-052).
+            model.insertScanned(ScannedApp(name: "bunpkg", kind: .bun, path: "/Users/test/.bun/bin/bunpkg",
+                                            sourceFolder: "/Users/test/.bun/bin", entryType: .symlink,
+                                            symlinkTarget: "/Users/test/.bun/install/global/node_modules/bunpkg/bin/bunpkg",
+                                            version: "1.0.0"))
+            if let bunApp = apps().first(where: { $0.name == "bunpkg" }) {
+                bunApp.latestVersion = "2.0.0"
+                try? context.save()
+                let bunBox = CommandBox()
+                let bunRunner = FakeRunner(box: bunBox, output: CommandOutput(exitCode: 0, stdout: "installed", stderr: ""))
+                let bunUpdated = await model.performUpdate(bunApp, runner: bunRunner, managerPath: "/fixture/bin/bun")
+                check("bun update runs bun add -g pkg@latest",
+                      bunUpdated && bunBox.commands.first?.arguments == ["add", "-g", "bunpkg@latest"])
+                let bunRemoved = await model.performRemove(bunApp, runner: bunRunner, managerPath: "/fixture/bin/bun",
+                                                           onSuccess: { context.delete(bunApp); try? context.save() })
+                check("bun removal runs bun remove -g and drops the row",
+                      bunRemoved && bunBox.commands.last?.arguments == ["remove", "-g", "bunpkg"]
+                        && apps().first { $0.name == "bunpkg" } == nil)
+            }
+
             // Page counts and brew status (S-044).
             model.insertScanned(ScannedApp(name: "gh", kind: .brew, path: "/opt/homebrew/Cellar/gh/2.0",
                                             sourceFolder: "/opt/homebrew/bin", entryType: .packageFolder,

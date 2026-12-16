@@ -90,7 +90,7 @@ enum PackageAction: String, CaseIterable, Identifiable {
         case .update:
             return model.canUpdate(app)
         case .check:
-            return app.appKind == .npm
+            return app.appKind == .npm || app.appKind == .bun
         case .reveal, .copyPath, .favorite:
             return true
         case .openHomepage:
@@ -103,7 +103,7 @@ enum PackageAction: String, CaseIterable, Identifiable {
                 || model.pinningUUID == app.uuid
                 || model.preparingRemoveUUID == app.uuid
             return model.canRemove(app)
-                && (app.appKind == .npm || app.appKind == .brew || app.appKind == .swiftPackage)
+                && (app.appKind == .npm || app.appKind == .bun || app.appKind == .brew || app.appKind == .swiftPackage)
                 && !operating
         }
     }

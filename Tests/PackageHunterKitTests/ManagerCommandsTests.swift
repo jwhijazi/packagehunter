@@ -204,3 +204,17 @@ func processRunnerStreaming() async throws {
     #expect(box.value.contains("first") && box.value.contains("second"))
     #expect(output.stdout.contains("first") && output.stdout.contains("second"))
 }
+
+@Test("Bun commands name exactly one global package; resolveBun prefers sibling (S-052)")
+func bunCommands() {
+    #expect(ManagerCommands.bunUpdate(bun: "/Users/test/.bun/bin/bun", package: "cowsay").arguments
+        == ["add", "-g", "cowsay@latest"])
+    #expect(ManagerCommands.bunRemove(bun: "/Users/test/.bun/bin/bun", package: "@scope/tool").arguments
+        == ["remove", "-g", "@scope/tool"])
+    let fx = Fixture()
+    defer { fx.cleanup() }
+    fx.write("prefix/bin/bun", "x", executable: true)
+    #expect(ManagerCommands.resolveBun(home: fx.root, sourceFolder: fx.url("prefix/bin").path)
+        == fx.url("prefix/bin/bun").path)
+    #expect(AppKind.bun.label == "Bun")
+}

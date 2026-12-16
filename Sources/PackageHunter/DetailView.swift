@@ -28,7 +28,7 @@ enum UpdateState: Equatable {
         if app.isOutdated {
             return .updateAvailable(latest: app.latestVersion)
         }
-        if (app.appKind == .npm || app.appKind == .brew), let checkedAt = app.lastCheckedAt {
+        if (app.appKind == .npm || app.appKind == .bun || app.appKind == .brew), let checkedAt = app.lastCheckedAt {
             return .upToDate(checkedAt: checkedAt)
         }
         return .unknown
@@ -229,19 +229,14 @@ struct AppDetail: View {
                             .foregroundStyle(.secondary)
                     }
                     LabeledContent("Version") {
-                        versionValue(app)
-                    }
-                    if app.updateAvailable {
-                        Label("Update Available", systemImage: "arrow.up.circle")
-                            .font(.caption)
-                            .foregroundStyle(Palette.accentText)
+                        Text(app.version).textSelection(.enabled)
                     }
                     if !app.homepage.isEmpty, !(app.appKind == .swiftPackage && app.homepage == app.repositoryURL) {
                         LabeledContent("Homepage") {
                             linkValue(app.homepage)
                         }
                     }
-                    if app.appKind == .npm {
+                    if app.appKind == .npm || app.appKind == .bun {
                         if let releaseURL = FolderScanner.releaseNotesURL(repository: app.repositoryURL) {
                             LabeledContent("Release Notes") {
                                 linkValue(releaseURL)
@@ -266,7 +261,7 @@ struct AppDetail: View {
                     }
                     if !app.tap.isEmpty {
                         LabeledContent("Tap") {
-                            copyable(app.tap, key: fieldKey("tap", app))
+                            Text(app.tap).textSelection(.enabled)
                         }
                     }
                     if let installedAt = app.installedAt {
@@ -301,12 +296,14 @@ struct AppDetail: View {
                             .map { ($0 as NSString).lastPathComponent }
                             .joined(separator: ", ")
                         LabeledContent("Installed Executables") {
-                            copyable(names, key: fieldKey("executables", app), lineLimit: 3)
+                            Text(names)
+                                .lineLimit(3)
+                                .textSelection(.enabled)
                         }
                     }
                     if !app.service.isEmpty {
                         LabeledContent("Service") {
-                            copyable(app.service, key: fieldKey("service", app))
+                            Text(app.service).textSelection(.enabled)
                         }
                     }
                 }
@@ -499,7 +496,7 @@ struct AppDetail: View {
     private func primarySlot(_ app: DiscoveredApp, state: UpdateState) -> some View {
         UpdatePrimarySlot(
             state: state,
-            allowsCheck: app.appKind == .npm,
+            allowsCheck: app.appKind == .npm || app.appKind == .bun,
             allowsGitUpdate: app.appKind == .swiftPackage && app.isGitRepo,
             onUpdate: { PackageAction.update.perform(for: app, model: model) },
             onCheck: { PackageAction.check.perform(for: app, model: model) },
@@ -513,7 +510,7 @@ struct AppDetail: View {
     /// rebuild from brew's installed list (Homebrew).
     private func refreshUpdateCheck(_ app: DiscoveredApp) {
         switch app.appKind {
-        case .npm:
+        case .npm, .bun:
             PackageAction.check.perform(for: app, model: model)
         case .brew:
             model.scanNow()
@@ -656,7 +653,7 @@ struct AppDetail: View {
                     .accessibilityLabel("\(app.name), \(app.appKind.label)")
                 }
             }
-            Section("Actions") {
+            Section {
                 VStack(alignment: .leading, spacing: Space.sm) {
                     if model.preparingBatchRemove {
                         operationProgress(title: "Checking dependents…") { model.cancelBatchRemovePrep() }
@@ -777,35 +774,6 @@ struct AppDetail: View {
 
     private func fieldKey(_ name: String, _ app: DiscoveredApp) -> String {
         "\(app.uuid.uuidString)-\(name)"
-    }
-
-    private func supportsUpdateCheck(_ app: DiscoveredApp) -> Bool {
-        app.appKind == .npm || app.appKind == .brew
-    }
-
-    /// Version and latest together when outdated, plus a live
-    /// "checked … ago" caption (S-046).
-    @ViewBuilder
-    private func versionValue(_ app: DiscoveredApp) -> some View {
-        VStack(alignment: .trailing, spacing: Space.xs) {
-            if app.isOutdated {
-                Text("\(app.version) → \(app.latestVersion)")
-                    .fontWeight(.semibold)
-                    .foregroundStyle(Palette.accentText)
-            } else {
-                Text(app.version)
-            }
-            if let checked = app.lastCheckedAt {
-                let relative = Self.relativeFormatter.localizedString(for: checked, relativeTo: .now)
-                Text((!app.isOutdated && supportsUpdateCheck(app) ? "Up to date · checked " : "checked ") + relative)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-            } else if supportsUpdateCheck(app) {
-                Text("Not checked")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-            }
-        }
     }
 
     @ViewBuilder

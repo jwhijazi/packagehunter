@@ -209,6 +209,7 @@ final class DiscoveredApp {
     var symbol: String {
         switch appKind {
         case .npm: "shippingbox"
+        case .bun: "hare"
         case .shell: entryKind == .appBundle ? "app.badge" : "terminal"
         case .swift: "swift"
         case .brew: "cup.and.saucer"
@@ -232,7 +233,7 @@ enum SidebarItem: String, CaseIterable, Identifiable {
     // Library
     case all, favorites, updates
     // Sources
-    case apps, brew, npm, swiftpackages, swift, shell
+    case apps, brew, npm, bun, swiftpackages, swift, shell
     // Maintenance
     case health, storage
 
@@ -241,7 +242,7 @@ enum SidebarItem: String, CaseIterable, Identifiable {
     var section: SidebarSection {
         switch self {
         case .all, .favorites, .updates: .library
-        case .apps, .brew, .npm, .swiftpackages, .swift, .shell: .sources
+        case .apps, .brew, .npm, .bun, .swiftpackages, .swift, .shell: .sources
         case .health, .storage: .maintenance
         }
     }
@@ -252,6 +253,7 @@ enum SidebarItem: String, CaseIterable, Identifiable {
         case .favorites: "Favorites"
         case .updates: "Updates Available"
         case .npm: AppKind.npm.label
+        case .bun: AppKind.bun.label
         case .shell: AppKind.shell.label
         // Not "Swift Packages": those are source checkouts. This page
         // is the installed commands (S-045).
@@ -280,6 +282,7 @@ enum SidebarItem: String, CaseIterable, Identifiable {
         case .favorites: "star"
         case .updates: "arrow.down.circle.fill"
         case .npm: "shippingbox"
+        case .bun: "hare"
         case .shell: "terminal"
         case .swift: "swift"
         case .brew: "cup.and.saucer"
@@ -296,6 +299,7 @@ enum SidebarItem: String, CaseIterable, Identifiable {
         switch self {
         case .all, .favorites, .updates, .health, .storage: nil
         case .npm: .npm
+        case .bun: .bun
         case .shell: .shell
         case .swift: .swift
         case .brew: .brew
@@ -714,7 +718,7 @@ final class AppModel {
             // npm latests are user-checked facts to carry over; a
             // brew latest is brew's word at scan time (S-044), so a
             // rescan that no longer finds it outdated must clear it.
-            if item.kind == .npm, let latest = latestByPath[item.path], !latest.isEmpty {
+            if (item.kind == .npm || item.kind == .bun), let latest = latestByPath[item.path], !latest.isEmpty {
                 app.latestVersion = latest
             }
             if app.summary.isEmpty, let keptSummary = summaryByPath[item.path], !keptSummary.isEmpty {
@@ -1038,7 +1042,7 @@ final class AppModel {
                 if let info = BrewClassifier.classify(resolvedPath: target) {
                     discovered.insert(info.cellarPath)
                 }
-            case .npm:
+            case .npm, .bun:
                 if let folder = ManagerCommands.packageFolder(forPath: target) {
                     discovered.insert(folder)
                 }
@@ -1189,11 +1193,11 @@ final class AppModel {
         let context = container.mainContext
         let apps = (try? context.fetch(FetchDescriptor<DiscoveredApp>())) ?? []
         var changed = false
-        for app in apps where app.repositoryURL.isEmpty || (app.appKind == .npm && app.license.isEmpty) {
+        for app in apps where app.repositoryURL.isEmpty || ((app.appKind == .npm || app.appKind == .bun) && app.license.isEmpty) {
             let computedRepository: String
             let computedLicense: String
             switch app.appKind {
-            case .npm:
+            case .npm, .bun:
                 let target = app.symlinkTarget.isEmpty ? app.path : app.symlinkTarget
                 if let folder = ManagerCommands.packageFolder(forPath: target) {
                     let folderURL = URL(filePath: folder)
@@ -1232,7 +1236,7 @@ final class AppModel {
         for app in apps where app.summary.isEmpty {
             let computed: String
             switch app.appKind {
-            case .npm:
+            case .npm, .bun:
                 let target = app.symlinkTarget.isEmpty ? app.path : app.symlinkTarget
                 if let folder = ManagerCommands.packageFolder(forPath: target) {
                     let folderURL = URL(filePath: folder)
@@ -1266,7 +1270,7 @@ final class AppModel {
         for app in apps where app.homepage.isEmpty {
             let computed: String
             switch app.appKind {
-            case .npm:
+            case .npm, .bun:
                 let target = app.symlinkTarget.isEmpty ? app.path : app.symlinkTarget
                 if let folder = ManagerCommands.packageFolder(forPath: target) {
                     computed = FolderScanner.npmHomepage(packageFolder: URL(filePath: folder))

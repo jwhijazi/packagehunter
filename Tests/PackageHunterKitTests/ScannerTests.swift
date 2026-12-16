@@ -506,3 +506,25 @@ func knownFolders() {
     #expect(result.apps.map(\.name) == ["tool"])
     #expect(result.unreadableFolders == [fx.url("binfile").path])
 }
+
+@Test("Bun globals classify by install/global target with manifest version (S-052)")
+func bunClassification() {
+    let fx = Fixture()
+    defer { fx.cleanup() }
+    fx.write(".bun/install/global/node_modules/cowsay/package.json",
+             #"{"name":"cowsay","version":"1.6.0","license":"MIT","repository":{"url":"git+https://github.com/eknuth/cowsay-js.git"}}"#)
+    fx.write(".bun/install/global/node_modules/cowsay/bin/cowsay", "moo", executable: true)
+    fx.link(".bun/bin/cowsay", to: fx.url(".bun/install/global/node_modules/cowsay/bin/cowsay").path)
+    fx.write(".bun/bin/bun", "bunbinary", executable: true)
+
+    let result = FolderScanner(folders: [ScanFolder(url: fx.url(".bun/bin"))]).scan()
+    let byName = Dictionary(uniqueKeysWithValues: result.apps.map { ($0.name, $0) })
+
+    #expect(byName["cowsay"]?.kind == .bun)
+    #expect(byName["cowsay"]?.version == "1.6.0")
+    #expect(byName["cowsay"]?.license == "MIT")
+    #expect(byName["cowsay"]?.repositoryURL == "https://github.com/eknuth/cowsay-js")
+    #expect(byName["cowsay"]?.executablePaths.isEmpty == true)
+    #expect(byName["bun"]?.kind == .shell)
+    #expect(byName["bun"]?.isCore == true)
+}

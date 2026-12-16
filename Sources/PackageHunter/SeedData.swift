@@ -105,6 +105,16 @@ enum SeedData {
                 version: "1.0.0", sizeBytes: 1_000_000,
                 dependencies: [DependencyNode(name: "eslint", version: "9.0.0", installed: true)]),
             ScannedApp(
+                name: "cowsay", kind: .bun,
+                path: "/Users/jalal/.bun/bin/cowsay", sourceFolder: "/Users/jalal/.bun/bin",
+                entryType: .symlink,
+                symlinkTarget: "/Users/jalal/.bun/install/global/node_modules/cowsay/bin/cowsay",
+                version: "1.6.0", sizeBytes: 900_000,
+                summary: "Command-line cowsay, the classic",
+                homepage: "https://github.com/eknuth/cowsay-js",
+                license: "MIT",
+                repositoryURL: "https://github.com/eknuth/cowsay-js"),
+            ScannedApp(
                 name: "gone", kind: .npm,
                 path: "\(fnm)/bin/gone", sourceFolder: "\(fnm)/bin",
                 entryType: .symlink, symlinkTarget: "\(fnm)/lib/node_modules/gone/bin/gone"),
@@ -131,9 +141,9 @@ enum SeedData {
         }
         // Every npm/brew row has been checked at some point (S-046):
         // "Not checked" should be rare, so the snapshot samples it once.
-        for app in inserted where app.appKind == .brew || app.appKind == .npm {
+        for app in inserted where app.appKind == .brew || app.appKind == .npm || app.appKind == .bun {
             app.lastCheckedAt = .now.addingTimeInterval(-300)
-            if app.appKind == .npm && app.latestVersion.isEmpty {
+            if (app.appKind == .npm || app.appKind == .bun) && app.latestVersion.isEmpty {
                 app.latestVersion = app.version
             }
         }

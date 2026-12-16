@@ -34,6 +34,7 @@ for milestone 1; later stories add terms before they are built.
 | Refresh List | Rescan the known folders and rebuild the list (the toolbar action formerly Scan Now) | Rescan (toolbar), Reload |
 | Command Palette | The ⌘K overlay for running commands and jumping to packages by name | Spotlight (in-app), Quick Actions |
 | Search Scope | All / Installed / Outdated / Favorites narrowing inside the search field | Segment, Tab |
+| Bun | Packages installed globally with Bun (`bun add -g`, under `~/.bun/install/global`), managed by Bun itself — not npm | Bun (app), bunx |
 | Updates Available | The Library page listing everything with a newer version known — checked npm updates and brew-reported outdated formulae/casks | Pending Updates |
 | Storage | The Maintenance page grouping every found app by Kind, largest first, with each group's total size | Disk Usage |
 | Swift Binaries | Commands installed with `swift package install` (`~/.swiftpm/bin`) — the Kind "Swift"; not Swift Packages, which are source checkouts | Swift (page title) |
