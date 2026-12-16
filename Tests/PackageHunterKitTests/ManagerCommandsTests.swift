@@ -172,3 +172,35 @@ func brewInfoDetails() {
     #expect(parsed.caveats == "Prints a greeting.")
     #expect(parsed.installedAt == Date(timeIntervalSince1970: 1_795_000_000))
 }
+
+@Test("Brew pin and unpin name exactly one package, casks take --cask (S-047)")
+func brewPinCommands() {
+    #expect(ManagerCommands.brewPin(brew: "/opt/homebrew/bin/brew", formula: "hello").arguments == ["pin", "hello"])
+    #expect(ManagerCommands.brewUnpin(brew: "/opt/homebrew/bin/brew", formula: "openssl@4").arguments == ["unpin", "openssl@4"])
+    #expect(ManagerCommands.brewPin(brew: "/opt/homebrew/bin/brew", formula: "alt-tab", isCask: true).arguments
+        == ["pin", "--cask", "alt-tab"])
+    #expect(ManagerCommands.brewUnpin(brew: "/opt/homebrew/bin/brew", formula: "alt-tab", isCask: true).arguments
+        == ["unpin", "--cask", "alt-tab"])
+}
+
+private final class StreamBox: @unchecked Sendable {
+    private let lock = NSLock()
+    private var stored = ""
+    func append(_ chunk: String) { lock.withLock { stored += chunk } }
+    var value: String { lock.withLock { stored } }
+}
+
+@Test("Process runner streams output before the command finishes (S-047)")
+func processRunnerStreaming() async throws {
+    let box = StreamBox()
+    let runner = ProcessCommandRunner()
+    let output = try await runner.run(ManagerCommand(
+        executable: "/usr/bin/python3",
+        arguments: ["-c", "import sys,time; print('first', flush=True); time.sleep(0.2); print('second', flush=True)"])
+    ) { chunk in
+        box.append(chunk)
+    }
+    #expect(output.exitCode == 0)
+    #expect(box.value.contains("first") && box.value.contains("second"))
+    #expect(output.stdout.contains("first") && output.stdout.contains("second"))
+}

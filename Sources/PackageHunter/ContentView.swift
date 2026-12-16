@@ -140,6 +140,17 @@ struct AppList: View {
         pending.count == 1 ? "Update 1 package?" : "Update \(pending.count) packages?"
     }
 
+    /// Every pending update with the exact command that will run
+    /// for it (S-047), for the Update All confirmation.
+    private var pendingMessage: String {
+        pending.map { app in
+            let command = model.updateCommandDisplay(for: app)
+                ?? "Couldn't find \(model.managerName(for: app))"
+            return "\(app.name) \(app.version) → \(app.latestVersion)\n\(command)"
+        }.joined(separator: "\n\n")
+            + "\n\nEach update runs its manager sequentially."
+    }
+
     private var trimmedSearch: String {
         searchText.trimmingCharacters(in: .whitespacesAndNewlines)
     }
@@ -185,6 +196,21 @@ struct AppList: View {
 
     @ViewBuilder
     private func rowContextMenu(_ app: DiscoveredApp) -> some View {
+        if model.selectedUUIDs.count > 1, model.selectedUUIDs.contains(app.uuid) {
+            let updatable = model.updatableSelectedApps(among: apps)
+            let removable = model.removableSelectedApps(among: apps)
+            if !updatable.isEmpty {
+                Button("Update \(updatable.count) Selected") {
+                    model.requestBatchUpdateConfirmation(among: apps)
+                }
+            }
+            if !removable.isEmpty {
+                Button("Remove \(removable.count) Selected…", role: .destructive) {
+                    model.requestBatchRemoveConfirmation(among: apps)
+                }
+            }
+            Divider()
+        }
         Button("Reveal in Finder") { model.revealInFinder(app) }
         Button("Copy Path") { model.copyPath(app) }
         Button(app.isStarred ? "Remove from Favorites" : "Add to Favorites") {
@@ -196,20 +222,20 @@ struct AppList: View {
     /// the first visible row, so the detail pane never shows an app
     /// that is not in the current list.
     private func pruneSelection() {
-        guard !visible.contains(where: { $0.uuid == model.selection }) else { return }
-        model.selection = visible.first?.uuid
+        model.pruneSelection(visibleUUIDs: visible.map(\.uuid))
     }
 
     /// The Table alternative (S-044): same rows, sortable columns.
     /// No Installed-date column — no source gives a trustworthy
     /// cross-kind install date (row timestamps are scan-insert times).
     private var tableView: some View {
-        // Table selection binds by row ID; the model selects by uuid,
-        // so convert both ways through the visible rows (S-044).
-        let tableSelection = Binding<DiscoveredApp.ID?>(
-            get: { tableApps.first { $0.uuid == model.selection }?.id },
-            set: { newID in
-                model.selection = tableApps.first { $0.id == newID }?.uuid
+        // Table selection binds by row ID and supports multiple
+        // selection (S-047); convert both ways through the uuids.
+        let tableSelection = Binding<Set<DiscoveredApp.ID>>(
+            get: { Set(tableApps.filter { model.selectedUUIDs.contains($0.uuid) }.map(\.id)) },
+            set: { ids in
+                let uuids = Set(tableApps.filter { ids.contains($0.id) }.map(\.uuid))
+                model.setSelectedUUIDs(uuids, orderedBy: tableApps.map(\.uuid))
             })
         return Table(tableApps, selection: tableSelection, sortOrder: $tableSortOrder) {
             TableColumn("Name", value: \.name) { app in
@@ -269,11 +295,14 @@ struct AppList: View {
 
     var body: some View {
         @Bindable var model = model
+        let listSelection = Binding<Set<UUID>>(
+            get: { model.selectedUUIDs },
+            set: { model.setSelectedUUIDs($0, orderedBy: visible.map(\.uuid)) })
         return Group {
             if page != .health && page != .storage && model.listViewMode == .table {
                 tableView
             } else {
-            List(selection: $model.selection) {
+            List(selection: listSelection) {
             if page != .health, let folder = model.sourceFolderFilter {
                 HStack(spacing: Space.sm) {
                     Image(systemName: "folder")
@@ -321,6 +350,16 @@ struct AppList: View {
                     }
                 }
             } else {
+            if model.isBatchRemoving {
+                HStack(spacing: Space.sm) {
+                    ProgressView().controlSize(.small)
+                    Text("Removing selected… \(model.batchRemoveDoneCount) of \(model.batchRemoveTotalCount)")
+                        .foregroundStyle(.secondary)
+                    Spacer(minLength: Space.sm)
+                    Button("Cancel") { model.cancelBatchRemove() }
+                }
+                .padding(.vertical, Space.xs)
+            }
             if model.isUpdatingAll {
                 HStack(spacing: Space.sm) {
                     ProgressView().controlSize(.small)
@@ -362,8 +401,7 @@ struct AppList: View {
             Button("Update All") { model.confirmUpdateAll(among: apps) }
             Button("Cancel", role: .cancel) {}
         } message: {
-            Text(pending.map { "\($0.name) \($0.version) → \($0.latestVersion)" }.joined(separator: "\n")
-                + "\n\nEach update runs npm install -g <package>@latest.")
+            Text(pendingMessage)
         }
         .overlay {
             if !model.isScanning && (visible.isEmpty || (page == .health && healthEmpty)) {
@@ -472,7 +510,7 @@ struct AppList: View {
                     Label(pending.isEmpty ? "Update All" : "Update All (\(pending.count))", systemImage: "arrow.down.circle.fill")
                 }
                 .help(pending.isEmpty ? "No updates available — press Check for Updates first" : "Update \(pending.count) package\(pending.count == 1 ? "" : "s")")
-                .disabled(pending.isEmpty || model.updatingUUID != nil || model.isCheckingUpdates)
+                .disabled(pending.isEmpty || model.updatingUUID != nil || model.isCheckingUpdates || model.isBatchRemoving)
             }
             ToolbarItem {
                 Button("Scan Now", systemImage: "arrow.clockwise") { model.scanNow() }

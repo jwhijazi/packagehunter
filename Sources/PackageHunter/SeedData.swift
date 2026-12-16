@@ -154,6 +154,13 @@ enum SeedData {
         // Land on the app with a dependency tree, so detail snapshots
         // show the whole inspect story at once.
         model.selection = inserted.first { $0.name == "eslint" }?.uuid
+        // Snapshot-only batch panel (S-047): three packages selected.
+        if ProcessInfo.processInfo.environment["APP_BATCH_SELECTION"] == "1" {
+            let batchIDs = Set(inserted
+                .filter { ["typescript", "eslint"].contains($0.name) || ($0.name == "git" && $0.appKind == .brew) }
+                .map(\.uuid))
+            model.setSelectedUUIDs(batchIDs, orderedBy: inserted.map(\.uuid))
+        }
         // Snapshot-only: present the removal confirmation for
         // typescript, whose seeded target derives the right folder
         // (APP_REMOVE_CONFIRM=1).

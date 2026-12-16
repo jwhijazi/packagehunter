@@ -334,14 +334,55 @@ enum SortOrder: String, CaseIterable, Identifiable {
     }
 }
 
+/// One manager operation's live log: the exact command and the
+/// output streamed so far (S-047). Shown expandable in the detail
+/// pane, keyed to the app it ran on (nil uuid = batch-wide).
+struct OperationLog: Identifiable, Equatable {
+    let id = UUID()
+    var uuid: UUID?
+    var title: String
+    var command: String
+    var output: String = ""
+}
+
+/// A transient success/failure notice after an operation (S-047).
+struct OperationToast: Identifiable, Equatable {
+    let id = UUID()
+    var isSuccess: Bool
+    var message: String
+}
+
 /// App-wide state that menus, toolbars, and views share.
 @Observable
 final class AppModel {
     let container: ModelContainer
     var sidebar: SidebarItem? = .all
-    /// The selected app's stable uuid (not its PersistentIdentifier,
-    /// which changes on save and would strand the selection at rescans).
-    var selection: UUID?
+    /// The primary selected app's stable uuid (not its
+    /// PersistentIdentifier, which changes on save and would strand
+    /// the selection at rescans). Assigning it selects just that app.
+    var selection: UUID? {
+        didSet {
+            guard !syncingSelection else { return }
+            syncingSelection = true
+            selectedUUIDs = selection.map { [$0] } ?? []
+            syncingSelection = false
+        }
+    }
+    /// Every selected app (⌘/Shift-click multi-select, S-047);
+    /// `selection` is the primary one the detail pane leads with.
+    var selectedUUIDs: Set<UUID> = [] {
+        didSet {
+            guard !syncingSelection else { return }
+            syncingSelection = true
+            if let primary = selection, selectedUUIDs.contains(primary) {
+                // keep the primary
+            } else {
+                selection = selectedUUIDs.first
+            }
+            syncingSelection = false
+        }
+    }
+    private var syncingSelection = false
     /// True while a scan runs off the main thread. The list shows
     /// "Scanning… <count> found" from this and `scannedCount`.
     var isScanning = false
@@ -358,6 +399,28 @@ final class AppModel {
     var checkTask: Task<Void, Never>?
     var updatingUUID: UUID?
     var updateConfirmationUUID: UUID?
+    /// The npm app a one-off update check is asking about, so its
+    /// detail pane can show a spinner instead of a dead button (S-047).
+    var checkingUpdateUUID: UUID?
+    /// Live manager operation state (S-047): expandable log + toast.
+    var operationLog: OperationLog?
+    var operationToast: OperationToast?
+    var operationToastTask: Task<Void, Never>?
+    /// Pin/unpin (S-047) progress.
+    var pinningUUID: UUID?
+    var pinTask: Task<Void, Never>?
+    /// Batch update/remove of the multi-selection (S-047).
+    var batchUpdateConfirmation = false
+    var batchUpdatePendingUUIDs: [UUID] = []
+    var batchRemoveConfirmation = false
+    var batchRemovePendingUUIDs: [UUID] = []
+    var batchRemoveUsesNames: [UUID: [String]] = [:]
+    var preparingBatchRemove = false
+    var batchRemovePrepTask: Task<Void, Never>?
+    var isBatchRemoving = false
+    var batchRemoveDoneCount = 0
+    var batchRemoveTotalCount = 0
+    var batchRemoveTask: Task<Void, Never>?
     /// Update-all (S-033) presentation and progress state.
     var updateAllConfirmation = false
     var updateAllPendingUUIDs: [UUID] = []
@@ -564,7 +627,11 @@ final class AppModel {
         }
         try? context.save()
 
-        if let selectedUUID, inserted.contains(where: { $0.uuid == selectedUUID }) {
+        let insertedUUIDs = inserted.map(\.uuid)
+        let surviving = selectedUUIDs.intersection(Set(insertedUUIDs))
+        if !surviving.isEmpty {
+            setSelectedUUIDs(surviving, orderedBy: insertedUUIDs)
+        } else if let selectedUUID, insertedUUIDs.contains(selectedUUID) {
             selection = selectedUUID
         } else {
             selection = inserted.first?.uuid
@@ -667,6 +734,35 @@ final class AppModel {
     /// (the detail pane itself only exists for a selected app).
     var hasSelection: Bool { selection != nil }
 
+    /// Set the whole multi-selection at once, choosing the primary
+    /// by the visible order (the row the user clicked/shift-clicked
+    /// to), never by Set iteration order (S-047).
+    func setSelectedUUIDs(_ uuids: Set<UUID>, orderedBy visibleOrder: [UUID]) {
+        syncingSelection = true
+        selectedUUIDs = uuids
+        selection = visibleOrder.first { uuids.contains($0) } ?? uuids.first
+        syncingSelection = false
+    }
+
+    func clearSelection() {
+        setSelectedUUIDs([], orderedBy: [])
+    }
+
+    /// Prune the selection to what a page/search still shows,
+    /// falling back to the first visible row (S-047).
+    func pruneSelection(visibleUUIDs: [UUID]) {
+        let visible = Set(visibleUUIDs)
+        var kept = selectedUUIDs.intersection(visible)
+        if kept.isEmpty, let first = visibleUUIDs.first { kept = [first] }
+        setSelectedUUIDs(kept, orderedBy: visibleUUIDs)
+    }
+
+    /// The selected apps, by name — the batch operations' input.
+    func selectedApps(among apps: [DiscoveredApp]) -> [DiscoveredApp] {
+        apps.filter { selectedUUIDs.contains($0.uuid) }
+            .sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+    }
+
     /// Open Finder with the app's own file selected: the bin link for a
     /// symlink entry, the bundle or file itself otherwise. A broken
     /// symlink still reveals its folder, where the dead link sits.
@@ -748,10 +844,16 @@ final class AppModel {
             keeper.setExecutablePaths(executables.sorted())
             keeper.isCore = CoreClassifier.isCore(name: formula, kind: .brew,
                                                   sourceFolder: keeper.sourceFolder, symlinkTarget: "")
+            syncingSelection = true
             for row in rows where row !== keeper {
+                if selectedUUIDs.contains(row.uuid) {
+                    selectedUUIDs.remove(row.uuid)
+                    selectedUUIDs.insert(keeper.uuid)
+                }
                 if selection == row.uuid { selection = keeper.uuid }
                 context.delete(row)
             }
+            syncingSelection = false
             changed = true
         }
         if changed { try? context.save() }

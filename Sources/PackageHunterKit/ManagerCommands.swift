@@ -290,6 +290,17 @@ public enum ManagerCommands {
         parseBrewInfo(data).desc
     }
 
+    /// Hold one Homebrew package at its installed version: upgrades
+    /// skip it until unpinned (`brew pin`, S-047).
+    public static func brewPin(brew: String, formula: String, isCask: Bool = false) -> ManagerCommand {
+        ManagerCommand(executable: brew, arguments: ["pin"] + (isCask ? ["--cask"] : []) + [formula])
+    }
+
+    /// Release a pinned Homebrew package back to upgrades (S-047).
+    public static func brewUnpin(brew: String, formula: String, isCask: Bool = false) -> ManagerCommand {
+        ManagerCommand(executable: brew, arguments: ["unpin"] + (isCask ? ["--cask"] : []) + [formula])
+    }
+
     /// Which installed formulae depend on this one — the Used By
     /// warning shown before a brew removal is confirmed.
     public static func brewUses(brew: String, formula: String) -> ManagerCommand {
@@ -384,6 +395,15 @@ public struct CommandOutput: Sendable, Equatable {
 /// real `Process`; tests inject a fake that records commands.
 public protocol CommandRunning: Sendable {
     func run(_ command: ManagerCommand) async throws -> CommandOutput
+    /// Run while streaming stdout/stderr chunks as they arrive
+    /// (S-047 live operation logs). Default ignores the chunks.
+    func run(_ command: ManagerCommand, onOutput: @escaping @Sendable (String) -> Void) async throws -> CommandOutput
+}
+
+extension CommandRunning {
+    public func run(_ command: ManagerCommand, onOutput: @escaping @Sendable (String) -> Void) async throws -> CommandOutput {
+        try await run(command)
+    }
 }
 
 /// Thread-safe cell for bytes drained off a pipe (S-043 runner fix).
@@ -408,6 +428,10 @@ public struct ProcessCommandRunner: CommandRunning {
     public init() {}
 
     public func run(_ command: ManagerCommand) async throws -> CommandOutput {
+        try await run(command) { _ in }
+    }
+
+    public func run(_ command: ManagerCommand, onOutput: @escaping @Sendable (String) -> Void) async throws -> CommandOutput {
         let process = Process()
         process.executableURL = URL(filePath: command.executable)
         process.arguments = command.arguments
@@ -426,7 +450,15 @@ public struct ProcessCommandRunner: CommandRunning {
                 func drain(_ handle: FileHandle, into box: PipeDataBox) {
                     drained.enter()
                     DispatchQueue.global().async {
-                        box.append(handle.readDataToEndOfFile())
+                        // Read incrementally so the caller sees output
+                        // while the command runs (S-047), not just at
+                        // exit; availableData blocks until data or EOF.
+                        while true {
+                            let chunk = handle.availableData
+                            if chunk.isEmpty { break }
+                            box.append(chunk)
+                            onOutput(String(decoding: chunk, as: UTF8.self))
+                        }
                         drained.leave()
                     }
                 }

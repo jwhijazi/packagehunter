@@ -173,11 +173,17 @@ enum SelfTest {
                 check("update runs the manager update for exactly that package",
                       updated && commandBox.commands.first?.executable == "/fixture/bin/npm"
                         && commandBox.commands.first?.arguments == ["install", "-g", "beta@latest"])
+                check("a successful update records its log and a success toast",
+                      model.operationLog?.output.contains("added 1 package") == true
+                        && model.operationToast?.isSuccess == true
+                        && model.operationLog?.command.contains("beta@latest") == true)
                 let failRunner = FakeRunner(box: commandBox, output: CommandOutput(exitCode: 1, stdout: "", stderr: "npm error code EACCES\npermission denied"))
                 let failedUpdate = await model.performUpdate(betaApp, runner: failRunner, managerPath: "/fixture/bin/npm")
                 check("a failing update keeps the old version and shows the output",
                       !failedUpdate && betaApp.version == "1.0.0"
-                        && (model.updateFailure?.message.contains("EACCES") ?? false))
+                        && (model.updateFailure?.message.contains("EACCES") ?? false)
+                        && (model.operationLog?.output.contains("npm error") ?? false)
+                        && model.operationToast?.isSuccess == false)
                 model.requestUpdateConfirmation(betaApp)
                 check("update asks for confirmation first", model.updateConfirmationUUID == betaApp.uuid)
                 model.updateConfirmationUUID = nil
@@ -199,6 +205,16 @@ enum SelfTest {
                 check("a core npm app with a newer version is pending too",
                       model.pendingUpdates(among: apps()).map(\.name) == ["beta", "npm"])
                 if let coreNpm { context.delete(coreNpm); try? context.save() }
+                model.insertScanned(ScannedApp(name: "pincheck", kind: .brew, path: "/opt/homebrew/Cellar/pincheck/2.0",
+                                                sourceFolder: "/opt/homebrew/bin", entryType: .packageFolder,
+                                                version: "2.0", formula: "pincheck", latestVersion: "2.1",
+                                                isPinned: true))
+                check("pending updates exclude pinned brew packages",
+                      model.pendingUpdates(among: apps()).map(\.name).contains("pincheck") == false)
+                if let pincheck = apps().first(where: { $0.formula == "pincheck" }) {
+                    context.delete(pincheck)
+                    try? context.save()
+                }
 
                 let allBox = CommandBox()
                 await model.performUpdateAll(pending: pendingBefore,
@@ -320,6 +336,14 @@ enum SelfTest {
                       helloApp.summary == "GNU hello binary" && helloApp.homepage == "https://www.gnu.org/software/hello/"
                         && helloApp.dependencyTree.map(\.name) == ["pkg-config"] && helloApp.brewDepsFetched
                         && brewBox.commands.last?.arguments == ["info", "--json=v2", "hello"])
+                let pinOK = await model.performPin(helloApp, runner: okBrew, managerPath: "/fixture/bin/brew")
+                check("pinning runs brew pin and flips the pinned flag",
+                      pinOK && helloApp.isPinned && brewBox.commands.last?.arguments == ["pin", "hello"])
+                model.requestUpdateConfirmation(helloApp)
+                check("a pinned package cannot arm an update", model.updateConfirmationUUID == nil)
+                let unpinOK = await model.performPin(helloApp, runner: okBrew, managerPath: "/fixture/bin/brew")
+                check("unpinning runs brew unpin and clears the flag",
+                      unpinOK && !helloApp.isPinned && brewBox.commands.last?.arguments == ["unpin", "hello"])
                 let removedBrew = await model.performRemove(helloApp, runner: okBrew, managerPath: "/fixture/bin/brew",
                                                              onSuccess: { context.delete(helloApp); try? context.save() })
                 check("brew removal runs brew uninstall and drops the row",
@@ -344,6 +368,56 @@ enum SelfTest {
                 context.delete(caskApp)
                 try? context.save()
             }
+
+            // Multi-selection and batch operations (S-047).
+            for (name, kind, formula, pinned, core) in [
+                ("batch-a", AppKind.npm, "", false, false),
+                ("batch-b", AppKind.npm, "", false, false),
+                ("batchpin", AppKind.brew, "batchpin", true, false),
+                ("batchcore", AppKind.npm, "", false, true),
+            ] {
+                model.insertScanned(ScannedApp(
+                    name: name, kind: kind,
+                    path: kind == .brew ? "/opt/homebrew/Cellar/batchpin/1.0" : "/tmp/ph-self/\(name)",
+                    sourceFolder: kind == .brew ? "/opt/homebrew/bin" : "/tmp/ph-self",
+                    entryType: kind == .brew ? .packageFolder : .binary,
+                    version: "1.0.0", isCore: core, formula: formula,
+                    latestVersion: "2.0.0", isPinned: pinned))
+            }
+            let batchApps = ["batch-a", "batch-b", "batchpin", "batchcore"]
+                .compactMap { batchName in apps().first { $0.name == batchName } }
+            model.setSelectedUUIDs(Set(batchApps.map(\.uuid)), orderedBy: batchApps.map(\.uuid))
+            check("multi-selection keeps a primary and the whole set",
+                  model.selection == batchApps.first?.uuid && model.selectedUUIDs.count == 4)
+            model.pruneSelection(visibleUUIDs: [batchApps[1].uuid])
+            check("pruning a page keeps only visible selections",
+                  model.selectedUUIDs == [batchApps[1].uuid] && model.selection == batchApps[1].uuid)
+            model.setSelectedUUIDs(Set(batchApps.map(\.uuid)), orderedBy: batchApps.map(\.uuid))
+            check("batch eligibility excludes pinned updates and core removals",
+                  model.updatableSelectedApps(among: apps()).map(\.name) == ["batch-a", "batch-b", "batchcore"]
+                    && model.removableSelectedApps(among: apps()).map(\.name)
+                        == ["batch-a", "batch-b", "batchpin"])
+            let batchRemoveBox = CommandBox()
+            let batchPending = ["batch-a", "batch-b"].compactMap { batchName in
+                apps().first { $0.name == batchName }
+            }
+            let removedCount = await model.performRemoveBatch(
+                pending: batchPending,
+                runner: FakeRunner(box: batchRemoveBox,
+                                   output: CommandOutput(exitCode: 0, stdout: "removed", stderr: "")),
+                managerPathFor: { _ in "/fixture/bin/npm" })
+            check("batch removal runs one uninstall per package and clears them from the selection",
+                  removedCount == 2
+                    && batchRemoveBox.commands.map(\.arguments)
+                        == [["uninstall", "-g", "batch-a"], ["uninstall", "-g", "batch-b"]]
+                    && !model.selectedUUIDs.contains(batchApps[0].uuid)
+                    && !model.selectedUUIDs.contains(batchApps[1].uuid)
+                    && model.operationToast?.isSuccess == true)
+            for batchApp in batchApps {
+                context.delete(batchApp)
+            }
+            try? context.save()
+            model.clearSelection()
 
             // Page counts and brew status (S-044).
             model.insertScanned(ScannedApp(name: "gh", kind: .brew, path: "/opt/homebrew/Cellar/gh/2.0",

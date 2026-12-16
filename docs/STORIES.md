@@ -1192,6 +1192,59 @@ UX:
   dependency links are buttons named by the dependency; disclosure
   of Technical Details is keyboard reachable
 
+## M18 — Actions, progress, and batch work
+
+### S-047 One prominent action, live progress, batch operations, pinning
+As the user, I see one clear primary action, secondary actions, and
+the rest in a "…" menu; updates/removals show live inline progress
+with output I can expand and toasts when they finish; I can select
+several packages and update or remove them together; and I can pin
+a Homebrew package so upgrades hold it back.
+Screens: all-light.png (detail Actions), brew-light.png (pin, dialog)
+Depends: S-019, S-021, S-031, S-033, S-044
+Acceptance:
+- [unit] `brew pin` / `brew unpin` commands name exactly one package
+  (`--cask` for casks); the process runner streams output through
+  an `onOutput` callback while still capturing the full result.
+- [self] Multi-selection syncs a primary selection, survives page
+  pruning and rescans by uuid; the selected batch's updatable and
+  removable sets exclude pinned/Core/unmanaged rows; batch removal
+  runs one manager command per package sequentially and clears
+  removed uuids from the selection; pinning flips `isPinned` and
+  persists it, and a pinned package cannot arm an update.
+- [self] Update/remove/pin record an operation log (exact command +
+  output) and a success/failure toast; cancelling leaves the row
+  unchanged and reports cancelled, never a false success.
+- [snap] The detail Actions show at most one prominent button (only
+  when a known update exists), a few secondary buttons (Check for
+  Updates only for unchecked npm, a spinner while checking, Up to
+  Date when current, Pin/Unpin for Homebrew), and a "…" menu holding
+  Copy Path and Reveal in Finder; no duplicate Favorite button and
+  no Danger Zone section — Remove… is a destructive button in
+  Actions whose dialog lists the exact files/dependents and the
+  exact command that will run.
+Status: done
+
+UX:
+- Flow: select one package -> prominent Update when outdated ->
+  secondary Pin/Check -> "…" for Copy Path/Reveal -> destructive
+  Remove… opens a confirmation naming files, dependents, and the
+  exact command -> progress inline with Cancel and expandable
+  output -> toast on finish; select several (⌘/Shift-click) ->
+  batch panel offers Update/Remove for the eligible subset
+- Surface: detail Actions section; batch panel in the detail
+  column; toasts overlay the detail pane bottom; Update All in the
+  toolbar now covers checked npm and brew-outdated packages
+- States: running = progress row + Cancel (never a disabled,
+  unexplained button); cancelled = toast + log, row unchanged;
+  pinned brew has no Update action until unpinned
+- Words: menu label "More"; "Up to Date"; toasts "Updated <name>",
+  "Removed <name>", "Pinned <formula>" / failure and cancelled
+  variants
+- Access: progress rows are text + spinner with a Cancel button;
+  operation output is selectable text; batch panel rows keep
+  name/Kind/version labels
+
 ## Later
 - S-040 Open-source release: final name and bundle ID, notarized DMG,
   README with screenshots. Preceded by a full `mac-design` audit pass

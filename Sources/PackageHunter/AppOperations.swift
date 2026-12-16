@@ -6,7 +6,100 @@ import PackageHunterKit
 /// Update checks, updates, Used By, and removal — the maintainer
 /// operations on `AppModel`, split out of Models.swift at the M5
 /// check-in (behavior unchanged; stored state stays in Models.swift).
+/// Bridges streamed manager output (background queues) into the
+/// model's operation log on the main queue (S-047).
+private final class OperationLogSink: @unchecked Sendable {
+    nonisolated(unsafe) weak var model: AppModel?
+    private let lock = NSLock()
+    nonisolated(unsafe) private var active = true
+    init(model: AppModel) { self.model = model }
+    /// Stop forwarding chunks: the caller is about to set the full
+    /// captured output, so late chunks would only duplicate it.
+    nonisolated func finish() { lock.withLock { active = false } }
+    nonisolated func append(_ text: String) {
+        guard lock.withLock({ active }) else { return }
+        let model = self.model
+        Task { @MainActor in model?.appendOperationOutput(text) }
+    }
+}
+
 extension AppModel {
+    // MARK: - Operation feedback (S-047)
+
+    func beginOperation(uuid: UUID?, title: String, command: String) {
+        operationLog = OperationLog(uuid: uuid, title: title, command: command)
+        operationToast = nil
+        operationToastTask?.cancel()
+    }
+
+    func appendOperationOutput(_ text: String) {
+        guard !text.isEmpty, var log = operationLog else { return }
+        log.output += text
+        let lines = log.output.components(separatedBy: "\n")
+        if lines.count > 300 {
+            log.output = lines.suffix(300).joined(separator: "\n")
+        }
+        operationLog = log
+    }
+
+    func setOperationOutput(_ text: String) {
+        guard var log = operationLog else { return }
+        log.output = text
+        operationLog = log
+    }
+
+    func combinedOutput(_ output: CommandOutput) -> String {
+        (output.stdout + "\n" + output.stderr)
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    func showOperationToast(success: Bool, message: String) {
+        let toast = OperationToast(isSuccess: success, message: message)
+        operationToast = toast
+        operationToastTask?.cancel()
+        operationToastTask = Task { @MainActor in
+            try? await Task.sleep(for: .seconds(4))
+            if operationToast?.id == toast.id { operationToast = nil }
+        }
+    }
+
+    func dismissOperationToast() {
+        operationToast = nil
+        operationToastTask?.cancel()
+    }
+
+    /// Whether this app can be updated right now: managed kind with
+    /// somewhere to go (npm checked newer, any unpinned brew package,
+    /// git checkout), never a pinned brew row.
+    func canUpdate(_ app: DiscoveredApp) -> Bool {
+        if app.appKind == .brew && app.isPinned { return false }
+        switch app.appKind {
+        case .npm: return app.updateAvailable
+        case .brew: return true
+        case .swiftPackage: return app.isGitRepo
+        case .shell, .swift, .app: return false
+        }
+    }
+
+    /// The exact update command string for a row, for confirmations
+    /// and logs, or nil when its manager cannot be found (S-047).
+    func updateCommandDisplay(for app: DiscoveredApp, managerPath: String? = nil) -> String? {
+        guard let resolved = managerPath ?? self.managerPath(for: app) else { return nil }
+        return updateCommand(for: app, managerPath: resolved).displayString
+    }
+
+    /// The exact removal command string for a row (S-047): the
+    /// manager's uninstall, or the folder deletion for Swift packages.
+    func removalCommandText(for app: DiscoveredApp, managerPath: String? = nil) -> String {
+        if app.appKind == .swiftPackage {
+            return "Delete folder \(app.path)"
+        }
+        guard let resolved = managerPath ?? self.managerPath(for: app) else {
+            return "Couldn't find \(managerName(for: app)) to remove \(app.name)."
+        }
+        return removeCommand(for: app, managerPath: resolved).displayString
+    }
+
     // MARK: - Update checks (S-018)
 
     func checkForUpdates(only app: DiscoveredApp? = nil) {
@@ -33,6 +126,7 @@ extension AppModel {
         let targets = Self.updateCheckTargets(all, onlyUUID: onlyUUID, force: force)
         guard !targets.isEmpty else { return }
         isCheckingUpdates = true
+        checkingUpdateUUID = onlyUUID
         checkDoneCount = 0
         checkTotalCount = targets.count
         var failures = 0
@@ -64,6 +158,7 @@ extension AppModel {
             scanErrorLines.append("Couldn't check for updates")
         }
         isCheckingUpdates = false
+        checkingUpdateUUID = nil
         checkTask = nil
     }
 
@@ -174,7 +269,11 @@ extension AppModel {
     func updateApp(_ app: DiscoveredApp) {
         guard app.appKind == .npm || app.appKind == .brew || app.appKind == .swiftPackage, updatingUUID == nil else { return }
         guard let managerPath = managerPath(for: app) else {
-            updateFailure = (app.uuid, "Couldn't find \(managerName(for: app)) to update \(app.name).")
+            let message = "Couldn't find \(managerName(for: app)) to update \(app.name)."
+            beginOperation(uuid: app.uuid, title: "Updating \(app.name)", command: "")
+            setOperationOutput(message)
+            updateFailure = (app.uuid, message)
+            showOperationToast(success: false, message: message)
             return
         }
         updateTask = Task { @MainActor in
@@ -190,11 +289,12 @@ extension AppModel {
 
     // MARK: - Update All (S-033)
 
-    /// Every found app with a checked, newer latest version, by name.
-    /// Only npm apps carry checked latests today, so only they pend;
-    /// Core npm apps are included (they may update, never remove).
+    /// Every found app with a known newer version, by name (S-047):
+    /// checked npm updates plus brew-reported outdated formulae and
+    /// casks. Core apps are included (they may update, never remove);
+    /// pinned brew rows are excluded (updates would skip them).
     func pendingUpdates(among apps: [DiscoveredApp]) -> [DiscoveredApp] {
-        apps.filter(\.updateAvailable)
+        apps.filter { $0.isOutdated && !($0.appKind == .brew && $0.isPinned) }
             .sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
     }
 
@@ -225,29 +325,51 @@ extension AppModel {
     /// prefix and must not race. A failure is recorded on that app
     /// (S-019) and never stops the rest of the batch.
     func performUpdateAll(pending: [DiscoveredApp], runner: any CommandRunning,
-                          managerPathFor: (DiscoveredApp) -> String?) async {
+                          managerPathFor: (DiscoveredApp) -> String?,
+                          announceResult: Bool = true) async {
         guard !isUpdatingAll else { return }
         isUpdatingAll = true
         updateAllDoneCount = 0
         updateAllTotalCount = pending.count
+        var successes = 0
+        var failures = 0
         for app in pending {
             if Task.isCancelled { break }
             if let managerPath = managerPathFor(app) {
-                _ = await performUpdate(app, runner: runner, managerPath: managerPath)
+                if await performUpdate(app, runner: runner, managerPath: managerPath, showsToast: false) {
+                    successes += 1
+                } else {
+                    failures += 1
+                }
             } else {
-                updateFailure = (app.uuid, "Couldn't find npm to update \(app.name).")
+                let message = "Couldn't find \(managerName(for: app)) to update \(app.name)."
+                beginOperation(uuid: app.uuid, title: "Updating \(app.name)", command: "")
+                setOperationOutput(message)
+                updateFailure = (app.uuid, message)
+                failures += 1
             }
             updateAllDoneCount += 1
         }
         isUpdatingAll = false
         updateAllTask = nil
+        if announceResult {
+            if Task.isCancelled {
+                showOperationToast(success: false,
+                                   message: "Update cancelled after \(updateAllDoneCount) of \(updateAllTotalCount) packages")
+            } else if failures == 0 {
+                showOperationToast(success: true,
+                                   message: successes == 1 ? "Updated 1 package" : "Updated \(successes) packages")
+            } else {
+                showOperationToast(success: false,
+                                   message: "Updated \(successes) of \(updateAllTotalCount) packages")
+            }
+        }
     }
 
     /// Updating always asks first (like removal asks): the button
     /// only arms the confirmation; `confirmUpdate` runs it.
     func requestUpdateConfirmation(_ app: DiscoveredApp) {
-        guard (app.appKind == .npm && app.updateAvailable) || app.appKind == .brew
-            || (app.appKind == .swiftPackage && app.isGitRepo) else { return }
+        guard canUpdate(app) else { return }
         updateConfirmationUUID = app.uuid
     }
 
@@ -256,25 +378,148 @@ extension AppModel {
         updateApp(app)
     }
 
+    // MARK: - Batch update (S-047)
+
+    /// The selected apps that can actually be updated right now.
+    func updatableSelectedApps(among apps: [DiscoveredApp]) -> [DiscoveredApp] {
+        selectedApps(among: apps).filter(canUpdate)
+    }
+
+    func requestBatchUpdateConfirmation(among apps: [DiscoveredApp]) {
+        let pending = updatableSelectedApps(among: apps)
+        guard !pending.isEmpty, updatingUUID == nil, !isUpdatingAll, !isBatchRemoving else { return }
+        batchUpdatePendingUUIDs = pending.map(\.uuid)
+        batchUpdateConfirmation = true
+    }
+
+    func confirmBatchUpdate(among apps: [DiscoveredApp]) {
+        batchUpdateConfirmation = false
+        let pending = apps.filter { batchUpdatePendingUUIDs.contains($0.uuid) }
+        guard !pending.isEmpty else { return }
+        updateAllTask = Task { @MainActor in
+            await self.performUpdateAll(pending: pending, runner: ProcessCommandRunner(),
+                                        managerPathFor: { self.managerPath(for: $0) })
+            self.scanNow()
+        }
+    }
+
+    // MARK: - Pin / Unpin (S-047)
+
+    func pinCommand(for app: DiscoveredApp, managerPath: String) -> ManagerCommand {
+        app.isPinned
+            ? ManagerCommands.brewUnpin(brew: managerPath, formula: app.formula, isCask: app.isCask)
+            : ManagerCommands.brewPin(brew: managerPath, formula: app.formula, isCask: app.isCask)
+    }
+
+    func togglePin(_ app: DiscoveredApp) {
+        guard app.appKind == .brew, pinningUUID == nil, updatingUUID == nil, removingUUID == nil else { return }
+        guard let brewPath = managerPath(for: app) else {
+            let message = "Couldn't find brew to \(app.isPinned ? "unpin" : "pin") \(app.name)."
+            beginOperation(uuid: app.uuid, title: "\(app.isPinned ? "Unpinning" : "Pinning") \(app.name)", command: "")
+            setOperationOutput(message)
+            showOperationToast(success: false, message: message)
+            return
+        }
+        pinTask = Task { @MainActor in
+            _ = await self.performPin(app, runner: ProcessCommandRunner(), managerPath: brewPath)
+        }
+    }
+
+    func cancelPin() {
+        pinTask?.cancel()
+    }
+
+    /// One pin/unpin attempt behind the `CommandRunning` seam. On
+    /// success the row's pinned flag flips and persists; the log and
+    /// toast say what happened either way.
+    func performPin(_ app: DiscoveredApp, runner: any CommandRunning, managerPath: String,
+                    showsToast: Bool = true) async -> Bool {
+        guard app.appKind == .brew, pinningUUID == nil else { return false }
+        let pinning = !app.isPinned
+        let command = pinCommand(for: app, managerPath: managerPath)
+        let verb = pinning ? "Pinning" : "Unpinning"
+        beginOperation(uuid: app.uuid, title: "\(verb) \(app.name)", command: command.displayString)
+        pinningUUID = app.uuid
+        let sink = OperationLogSink(model: self)
+        do {
+            let output = try await runner.run(command) { text in sink.append(text) }
+            sink.finish()
+            pinningUUID = nil
+            setOperationOutput(combinedOutput(output))
+            if Task.isCancelled {
+                appendOperationOutput("\nCancelled.")
+                if showsToast { showOperationToast(success: false, message: "\(pinning ? "Pin" : "Unpin") cancelled") }
+                return false
+            }
+            if output.exitCode == 0 {
+                app.isPinned = pinning
+                try? container.mainContext.save()
+                if showsToast {
+                    showOperationToast(success: true,
+                                       message: pinning ? "Pinned \(app.formula)" : "Unpinned \(app.formula)")
+                }
+                return true
+            }
+            let detail = output.lastLines
+            let message = detail.isEmpty ? "Couldn't \(pinning ? "pin" : "unpin") \(app.name)."
+                : "Couldn't \(pinning ? "pin" : "unpin") \(app.name).\n\(detail)"
+            if showsToast { showOperationToast(success: false, message: message) }
+            return false
+        } catch {
+            pinningUUID = nil
+            if Task.isCancelled {
+                appendOperationOutput("\nCancelled.")
+                if showsToast { showOperationToast(success: false, message: "\(pinning ? "Pin" : "Unpin") cancelled") }
+            } else {
+                let message = "Couldn't \(pinning ? "pin" : "unpin") \(app.name)."
+                setOperationOutput(message)
+                if showsToast { showOperationToast(success: false, message: message) }
+            }
+            return false
+        }
+    }
+
     /// One update attempt behind the `CommandRunning` seam. Returns
-    /// false (and records the failure for the detail pane) when the
-    /// manager exits non-zero or cannot be run; the app is unchanged.
-    func performUpdate(_ app: DiscoveredApp, runner: any CommandRunning, managerPath: String) async -> Bool {
+    /// false (and records the failure, log, and toast for the detail
+    /// pane) when the manager exits non-zero or cannot be run; the
+    /// app is unchanged. Output streams into the operation log live.
+    func performUpdate(_ app: DiscoveredApp, runner: any CommandRunning, managerPath: String,
+                       showsToast: Bool = true) async -> Bool {
         guard app.appKind == .npm || app.appKind == .brew || app.appKind == .swiftPackage, updatingUUID == nil else { return false }
+        let command = updateCommand(for: app, managerPath: managerPath)
+        beginOperation(uuid: app.uuid, title: "Updating \(app.name)", command: command.displayString)
         updatingUUID = app.uuid
         if updateFailure?.uuid == app.uuid { updateFailure = nil }
-        let command = updateCommand(for: app, managerPath: managerPath)
+        let sink = OperationLogSink(model: self)
         do {
-            let output = try await runner.run(command)
+            let output = try await runner.run(command) { text in sink.append(text) }
+            sink.finish()
             updatingUUID = nil
-            if output.exitCode == 0 { return true }
+            setOperationOutput(combinedOutput(output))
+            if Task.isCancelled {
+                appendOperationOutput("\nCancelled.")
+                if showsToast { showOperationToast(success: false, message: "Update cancelled") }
+                return false
+            }
+            if output.exitCode == 0 {
+                if showsToast { showOperationToast(success: true, message: "Updated \(app.name)") }
+                return true
+            }
             let detail = output.lastLines
-            updateFailure = (app.uuid, detail.isEmpty ? "Couldn't update \(app.name)." : "Couldn't update \(app.name).\n\(detail)")
+            let message = detail.isEmpty ? "Couldn't update \(app.name)." : "Couldn't update \(app.name).\n\(detail)"
+            updateFailure = (app.uuid, message)
+            if showsToast { showOperationToast(success: false, message: message) }
             return false
         } catch {
             updatingUUID = nil
-            if !Task.isCancelled {
-                updateFailure = (app.uuid, "Couldn't update \(app.name).")
+            if Task.isCancelled {
+                appendOperationOutput("\nCancelled.")
+                if showsToast { showOperationToast(success: false, message: "Update cancelled") }
+            } else {
+                let message = "Couldn't update \(app.name)."
+                setOperationOutput(message)
+                updateFailure = (app.uuid, message)
+                if showsToast { showOperationToast(success: false, message: message) }
             }
             return false
         }
@@ -383,10 +628,15 @@ extension AppModel {
 
     /// One removal attempt behind the `CommandRunning` seam. On
     /// success the injected `onSuccess` runs (the UI rescans, which
-    /// drops the row; tests delete the fixture row instead).
+    /// drops the row; tests delete the fixture row instead). The
+    /// exact command and its streamed output land in the operation
+    /// log; a toast reports the outcome (S-047).
     func performRemove(_ app: DiscoveredApp, runner: any CommandRunning, managerPath: String,
+                       showsToast: Bool = true,
                        onSuccess: () async -> Void = {}) async -> Bool {
         guard canRemove(app), app.appKind == .npm || app.appKind == .brew || app.appKind == .swiftPackage, removingUUID == nil else { return false }
+        let commandText = removalCommandText(for: app, managerPath: managerPath)
+        beginOperation(uuid: app.uuid, title: "Removing \(app.name)", command: commandText)
         removingUUID = app.uuid
         if removeFailure?.uuid == app.uuid { removeFailure = nil }
         // Swift packages have no manager to uninstall through: the
@@ -396,31 +646,165 @@ extension AppModel {
             do {
                 try FileManager.default.removeItem(atPath: app.path)
                 removingUUID = nil
+                setOperationOutput("Removed folder \(app.path)")
+                if showsToast { showOperationToast(success: true, message: "Removed \(app.name)") }
                 await onSuccess()
                 return true
             } catch {
                 removingUUID = nil
-                removeFailure = (app.uuid, "Couldn't remove \(app.name).")
+                let message = "Couldn't remove \(app.name)."
+                var detail = error.localizedDescription
+                if detail.isEmpty { detail = message }
+                setOperationOutput(detail)
+                removeFailure = (app.uuid, message)
+                if showsToast { showOperationToast(success: false, message: message) }
                 return false
             }
         }
         let command = removeCommand(for: app, managerPath: managerPath)
+        let sink = OperationLogSink(model: self)
         do {
-            let output = try await runner.run(command)
+            let output = try await runner.run(command) { text in sink.append(text) }
+            sink.finish()
             removingUUID = nil
+            setOperationOutput(combinedOutput(output))
+            if Task.isCancelled {
+                appendOperationOutput("\nCancelled.")
+                if showsToast { showOperationToast(success: false, message: "Removal cancelled") }
+                return false
+            }
             if output.exitCode == 0 {
+                if showsToast { showOperationToast(success: true, message: "Removed \(app.name)") }
                 await onSuccess()
                 return true
             }
             let detail = output.lastLines
-            removeFailure = (app.uuid, detail.isEmpty ? "Couldn't remove \(app.name)." : "Couldn't remove \(app.name).\n\(detail)")
+            let message = detail.isEmpty ? "Couldn't remove \(app.name)." : "Couldn't remove \(app.name).\n\(detail)"
+            removeFailure = (app.uuid, message)
+            if showsToast { showOperationToast(success: false, message: message) }
             return false
         } catch {
             removingUUID = nil
-            if !Task.isCancelled {
-                removeFailure = (app.uuid, "Couldn't remove \(app.name).")
+            if Task.isCancelled {
+                appendOperationOutput("\nCancelled.")
+                if showsToast { showOperationToast(success: false, message: "Removal cancelled") }
+            } else {
+                let message = "Couldn't remove \(app.name)."
+                setOperationOutput(message)
+                removeFailure = (app.uuid, message)
+                if showsToast { showOperationToast(success: false, message: message) }
             }
             return false
         }
+    }
+
+    // MARK: - Batch removal (S-047)
+
+    /// The selected apps that may be removed here (managed kinds,
+    /// never Core), by name.
+    func removableSelectedApps(among apps: [DiscoveredApp]) -> [DiscoveredApp] {
+        selectedApps(among: apps).filter {
+            canRemove($0) && ($0.appKind == .npm || $0.appKind == .brew || $0.appKind == .swiftPackage)
+        }
+    }
+
+    /// Arm the batch removal confirmation. Brew dependents are
+    /// fetched first (one `brew uses` per formula) so the dialog can
+    /// warn with current data, like the single-row flow.
+    func requestBatchRemoveConfirmation(among apps: [DiscoveredApp]) {
+        let pending = removableSelectedApps(among: apps)
+        guard !pending.isEmpty, removingUUID == nil, !isBatchRemoving, !isUpdatingAll else { return }
+        let brewPending = pending.filter { $0.appKind == .brew && !$0.isCask }
+        guard !brewPending.isEmpty else {
+            batchRemoveUsesNames = [:]
+            batchRemovePendingUUIDs = pending.map(\.uuid)
+            batchRemoveConfirmation = true
+            return
+        }
+        preparingBatchRemove = true
+        batchRemovePrepTask = Task { @MainActor in
+            var uses: [UUID: [String]] = [:]
+            for app in brewPending {
+                if Task.isCancelled { break }
+                uses[app.uuid] = await self.fetchBrewUses(app, runner: ProcessCommandRunner())
+            }
+            self.preparingBatchRemove = false
+            guard !Task.isCancelled else { return }
+            self.batchRemoveUsesNames = uses
+            self.batchRemovePendingUUIDs = pending.map(\.uuid)
+            self.batchRemoveConfirmation = true
+        }
+    }
+
+    func cancelBatchRemovePrep() {
+        batchRemovePrepTask?.cancel()
+        preparingBatchRemove = false
+    }
+
+    func confirmBatchRemove(among apps: [DiscoveredApp]) {
+        batchRemoveConfirmation = false
+        let pending = apps.filter { batchRemovePendingUUIDs.contains($0.uuid) }
+        guard !pending.isEmpty else { return }
+        batchRemoveTask = Task { @MainActor in
+            let removed = await self.performRemoveBatch(
+                pending: pending, runner: ProcessCommandRunner(),
+                managerPathFor: { self.managerPath(for: $0) })
+            if removed > 0 { self.scanNow() }
+        }
+    }
+
+    func cancelBatchRemove() {
+        batchRemoveTask?.cancel()
+    }
+
+    func cancelBatchUpdate() {
+        updateAllTask?.cancel()
+    }
+
+    /// Remove a batch sequentially through the one-at-a-time seam,
+    /// clearing each success from the multi-selection. Returns how
+    /// many were removed; a failure never stops the rest.
+    @discardableResult
+    func performRemoveBatch(pending: [DiscoveredApp], runner: any CommandRunning,
+                            managerPathFor: (DiscoveredApp) -> String?) async -> Int {
+        guard !isBatchRemoving else { return 0 }
+        isBatchRemoving = true
+        batchRemoveDoneCount = 0
+        batchRemoveTotalCount = pending.count
+        var successes = 0
+        var failures = 0
+        for app in pending {
+            if Task.isCancelled { break }
+            let resolved = managerPathFor(app)
+            if app.appKind != .swiftPackage, resolved == nil {
+                let message = "Couldn't find \(managerName(for: app)) to remove \(app.name)."
+                beginOperation(uuid: app.uuid, title: "Removing \(app.name)", command: "")
+                setOperationOutput(message)
+                removeFailure = (app.uuid, message)
+                failures += 1
+            } else if await performRemove(app, runner: runner, managerPath: resolved ?? "git",
+                                           showsToast: false) {
+                successes += 1
+                var remaining = selectedUUIDs
+                remaining.remove(app.uuid)
+                setSelectedUUIDs(remaining, orderedBy: pending.map(\.uuid))
+            } else {
+                failures += 1
+            }
+            batchRemoveDoneCount += 1
+        }
+        isBatchRemoving = false
+        batchRemoveTask = nil
+        if Task.isCancelled {
+            showOperationToast(success: false,
+                               message: "Removal cancelled after \(batchRemoveDoneCount) of \(batchRemoveTotalCount) packages")
+        } else if failures == 0 {
+            showOperationToast(success: true,
+                               message: successes == 1 ? "Removed 1 package" : "Removed \(successes) packages")
+        } else {
+            showOperationToast(success: false,
+                               message: "Removed \(successes) of \(batchRemoveTotalCount) packages")
+        }
+        return successes
     }
 }

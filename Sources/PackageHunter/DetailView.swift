@@ -15,6 +15,8 @@ struct AppDetail: View {
     @State private var copiedField: String?
     /// "Technical Details" starts collapsed (S-046).
     @State private var technicalExpanded = false
+    /// The operation log starts collapsed (S-047).
+    @State private var operationLogExpanded = false
 
     private static let relativeFormatter: RelativeDateTimeFormatter = {
         let formatter = RelativeDateTimeFormatter()
@@ -25,7 +27,10 @@ struct AppDetail: View {
     private var quickAnimation: Animation? { reduceMotion ? nil : Motion.quick }
 
     var body: some View {
-        if let app = apps.first(where: { $0.uuid == model.selection }) {
+        let selectedApps = model.selectedApps(among: apps)
+        if selectedApps.count > 1 {
+            batchDetail(selectedApps)
+        } else if let app = apps.first(where: { $0.uuid == model.selection }) {
             let dependents = model.usedBy(app, among: apps)
             Form {
                 // Header: the name big, its summary right under it,
@@ -156,24 +161,23 @@ struct AppDetail: View {
                     }
                 }
                 Section("Actions") {
-                    FlowLayout(spacing: Space.sm, lineSpacing: Space.sm) {
-                        if app.appKind == .npm || app.appKind == .brew || app.appKind == .swiftPackage {
-                            if model.updatingUUID == app.uuid {
-                                HStack(spacing: Space.sm) {
-                                    ProgressView().controlSize(.small)
-                                    Text("Updating \(app.name)…")
-                                    Button("Cancel") { model.cancelUpdate() }
+                    VStack(alignment: .leading, spacing: Space.sm) {
+                        operationProgressRow(app)
+                        if !isOperating(on: app) {
+                            FlowLayout(spacing: Space.sm, lineSpacing: Space.sm) {
+                                if app.isOutdated && model.canUpdate(app) {
+                                    Button {
+                                        model.requestUpdateConfirmation(app)
+                                    } label: {
+                                        Label(app.appKind == .brew ? "Update" : "Update to \(app.latestVersion)",
+                                              systemImage: "arrow.clockwise")
+                                    }
+                                    .buttonStyle(.borderedProminent)
+                                    .help(app.appKind == .brew
+                                          ? "Update \(app.formula) with Homebrew"
+                                          : "Update \(app.name) to the latest version")
                                 }
-                            } else if app.appKind == .brew {
-                                Button {
-                                    model.requestUpdateConfirmation(app)
-                                } label: {
-                                    Label("Update", systemImage: "arrow.clockwise")
-                                }
-                                .buttonStyle(.bordered)
-                                .help("Update \(app.formula) with Homebrew")
-                            } else if app.appKind == .swiftPackage {
-                                if app.isGitRepo {
+                                if app.appKind == .swiftPackage && app.isGitRepo {
                                     Button {
                                         model.requestUpdateConfirmation(app)
                                     } label: {
@@ -182,72 +186,71 @@ struct AppDetail: View {
                                     .buttonStyle(.bordered)
                                     .help("Update \(app.name) with git pull")
                                 }
-                            } else if app.updateAvailable {
-                                Button {
-                                    model.requestUpdateConfirmation(app)
-                                } label: {
-                                    Label("Update to \(app.latestVersion)", systemImage: "arrow.clockwise")
+                                if app.appKind == .brew {
+                                    Button { model.togglePin(app) } label: {
+                                        Label(app.isPinned ? "Unpin" : "Pin",
+                                              systemImage: app.isPinned ? "pin.slash" : "pin")
+                                    }
+                                    .buttonStyle(.bordered)
+                                    .help(app.isPinned
+                                          ? "Allow \(app.formula) to be upgraded again"
+                                          : "Hold \(app.formula) at version \(app.version)")
                                 }
-                                .buttonStyle(.borderedProminent)
-                                .help("Update \(app.name) to the latest version")
-                            } else if !app.latestVersion.isEmpty {
-                                Button("Up to Date") {}
+                                if app.appKind == .npm && app.latestVersion.isEmpty {
+                                    Button("Check for Updates") { model.checkForUpdates(only: app) }
+                                        .buttonStyle(.bordered)
+                                        .help("Check this app for updates")
+                                } else if (app.appKind == .npm || app.appKind == .brew)
+                                    && !app.latestVersion.isEmpty && !app.isOutdated && app.lastCheckedAt != nil {
+                                    Button {} label: {
+                                        Label("Up to Date", systemImage: "checkmark")
+                                    }
                                     .buttonStyle(.bordered)
                                     .disabled(true)
                                     .help("This is the latest version")
+                                }
+                                Menu {
+                                    Button { copyPathWithFeedback(app) } label: {
+                                        Label(copiedUUID == app.uuid ? "Copied" : "Copy Path",
+                                              systemImage: copiedUUID == app.uuid ? "checkmark" : "doc.on.doc")
+                                    }
+                                    Button { model.revealInFinder(app) } label: {
+                                        Label("Reveal in Finder", systemImage: "folder")
+                                    }
+                                    if app.appKind == .npm && !app.latestVersion.isEmpty && !app.isOutdated {
+                                        Button("Check for Updates") { model.checkForUpdates(only: app) }
+                                    }
+                                    if app.appKind == .brew && !app.isOutdated && !app.isPinned {
+                                        Button("Update with Homebrew") { model.requestUpdateConfirmation(app) }
+                                    }
+                                    if app.appKind == .brew && app.isPinned {
+                                        Button("Pinned — unpin to update") {}
+                                            .disabled(true)
+                                    }
+                                } label: {
+                                    Label("More", systemImage: "ellipsis.circle")
+                                }
+                                .buttonStyle(.bordered)
+                                .help("More actions")
+                            }
+                            if model.canRemove(app),
+                               app.appKind == .npm || app.appKind == .brew || app.appKind == .swiftPackage {
+                                Button(role: .destructive) {
+                                    model.requestRemoveConfirmation(app)
+                                } label: {
+                                    Label("Remove…", systemImage: "trash")
+                                        .foregroundStyle(.red)
+                                }
+                                .foregroundStyle(.red)
+                                .help("Remove \(app.name) completely")
                             }
                         }
-                        Button("Check for Updates") { model.checkForUpdates(only: app) }
-                            .buttonStyle(.bordered)
-                            .disabled(app.appKind != .npm)
-                            .help(app.appKind == .npm ? "Check this app for updates" : "Only npm apps can be checked here")
-                        Button { model.revealInFinder(app) } label: {
-                            Label("Reveal in Finder", systemImage: "folder")
-                        }
-                        .buttonStyle(.bordered)
-                        .help("Show the app's file in Finder")
-                        Button { copyPathWithFeedback(app) } label: {
-                            Label(copiedUUID == app.uuid ? "Copied" : "Copy Path",
-                                  systemImage: copiedUUID == app.uuid ? "checkmark" : "doc.on.doc")
-                                .contentTransition(.opacity)
-                        }
-                        .buttonStyle(.bordered)
-                        .animation(quickAnimation, value: copiedUUID)
-                        .help("Copy the app's path (⌥⌘C)")
-                        .keyboardShortcut("c", modifiers: [.option, .command])
-                        Button(app.isStarred ? "Remove from Favorites" : "Add to Favorites") {
-                            model.toggleFavorite(app)
-                        }
-                        .buttonStyle(.bordered)
-                    }
-                    if let failure = model.updateFailure, failure.uuid == app.uuid {
-                        Label(failure.message, systemImage: "exclamationmark.triangle")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                            .textSelection(.enabled)
-                    }
-                }
-                if model.canRemove(app), app.appKind == .npm || app.appKind == .brew || app.appKind == .swiftPackage {
-                    Section {
-                        if model.preparingRemoveUUID == app.uuid {
-                            HStack(spacing: Space.sm) {
-                                ProgressView().controlSize(.small)
-                                Text("Checking dependents…")
-                                Spacer(minLength: Space.sm)
-                                Button("Cancel") { model.cancelRemovePrep() }
-                            }
-                        } else if model.removingUUID == app.uuid {
-                            HStack(spacing: Space.sm) {
-                                ProgressView().controlSize(.small)
-                                Text("Removing \(app.name)…")
-                                Spacer(minLength: Space.sm)
-                                Button("Cancel") { model.cancelRemove() }
-                            }
-                        } else {
-                            Button(role: .destructive) { model.requestRemoveConfirmation(app) } label: {
-                                Label("Remove…", systemImage: "trash")
-                            }
-                            .help("Remove \(app.name) completely")
+                        operationLogView(for: app)
+                        if let failure = model.updateFailure, failure.uuid == app.uuid {
+                            Label(failure.message, systemImage: "exclamationmark.triangle")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                                .textSelection(.enabled)
                         }
                         if let failure = model.removeFailure, failure.uuid == app.uuid {
                             Label(failure.message, systemImage: "exclamationmark.triangle")
@@ -255,9 +258,6 @@ struct AppDetail: View {
                                 .foregroundStyle(.secondary)
                                 .textSelection(.enabled)
                         }
-                    } header: {
-                        Text("Danger Zone")
-                            .foregroundStyle(.red)
                     }
                 }
                 Section("Depends On") {
@@ -338,9 +338,11 @@ struct AppDetail: View {
             .formStyle(.grouped)
             .task(id: app.uuid) {
                 technicalExpanded = false
+                operationLogExpanded = false
                 copiedField = nil
                 model.requestBrewSummary(app)
             }
+            .overlay(alignment: .bottom) { toastOverlay }
             .confirmationDialog("Remove \(app.name)?", isPresented: Binding(
                 get: { model.removeConfirmationUUID == app.uuid },
                 set: { if !$0 { model.removeConfirmationUUID = nil } }
@@ -364,6 +366,248 @@ struct AppDetail: View {
             ContentUnavailableView("No Selection", systemImage: "sidebar.right")
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
+    }
+
+    // MARK: - Actions, progress, and batch panel (S-047)
+
+    private func isOperating(on app: DiscoveredApp) -> Bool {
+        model.updatingUUID == app.uuid || model.removingUUID == app.uuid
+            || model.pinningUUID == app.uuid || model.preparingRemoveUUID == app.uuid
+            || (model.isCheckingUpdates
+                && (model.checkingUpdateUUID == nil || model.checkingUpdateUUID == app.uuid))
+    }
+
+    @ViewBuilder
+    private func operationProgressRow(_ app: DiscoveredApp) -> some View {
+        if model.updatingUUID == app.uuid {
+            operationProgress(title: "Updating \(app.name)…") { model.cancelUpdate() }
+        } else if model.removingUUID == app.uuid {
+            operationProgress(title: "Removing \(app.name)…") { model.cancelRemove() }
+        } else if model.pinningUUID == app.uuid {
+            operationProgress(title: app.isPinned ? "Unpinning \(app.name)…" : "Pinning \(app.name)…") {
+                model.cancelPin()
+            }
+        } else if model.preparingRemoveUUID == app.uuid {
+            operationProgress(title: "Checking dependents…") { model.cancelRemovePrep() }
+        } else if model.isCheckingUpdates
+            && (model.checkingUpdateUUID == nil || model.checkingUpdateUUID == app.uuid) {
+            operationProgress(title: "Checking for updates…") { model.cancelUpdateCheck() }
+        }
+    }
+
+    @ViewBuilder
+    private func operationProgress(title: String, cancel: @escaping () -> Void) -> some View {
+        HStack(spacing: Space.sm) {
+            ProgressView().controlSize(.small)
+            Text(title)
+            Spacer(minLength: Space.sm)
+            Button("Cancel") { cancel() }
+        }
+        .accessibilityElement(children: .combine)
+    }
+
+    @ViewBuilder
+    private func operationLogView(for app: DiscoveredApp) -> some View {
+        if let log = model.operationLog, log.uuid == app.uuid {
+            DisclosureGroup(isExpanded: $operationLogExpanded) {
+                VStack(alignment: .leading, spacing: Space.xs) {
+                    if !log.command.isEmpty {
+                        Text(log.command)
+                            .font(.caption.monospaced())
+                            .textSelection(.enabled)
+                    }
+                    Text(log.output.isEmpty ? "No output yet…" : log.output)
+                        .font(.caption.monospaced())
+                        .textSelection(.enabled)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+            } label: {
+                Label(log.title.isEmpty ? "Operation Output" : "Output — \(log.title)", systemImage: "terminal")
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var toastOverlay: some View {
+        if let toast = model.operationToast {
+            HStack(spacing: Space.sm) {
+                Image(systemName: toast.isSuccess ? "checkmark.circle.fill" : "exclamationmark.triangle.fill")
+                    .foregroundStyle(toast.isSuccess ? Palette.accentText : .red)
+                Text(toast.message)
+                    .font(.callout)
+                    .lineLimit(3)
+                Button { model.dismissOperationToast() } label: {
+                    Image(systemName: "xmark")
+                }
+                .buttonStyle(.borderless)
+                .accessibilityLabel("Dismiss")
+            }
+            .padding(Space.md)
+            .background(.regularMaterial, in: RoundedRectangle(cornerRadius: Radius.md, style: .continuous))
+            .shadow(radius: Space.sm)
+            .padding(Space.md)
+            .transition(.move(edge: .bottom).combined(with: .opacity))
+            .accessibilityElement(children: .combine)
+            .accessibilityLabel(toast.message)
+        }
+    }
+
+    /// The batch panel shown when several rows are selected (S-047):
+    /// who they are, what can be done to the eligible subset, and
+    /// their confirmations, progress, log, and failures.
+    @ViewBuilder
+    private func batchDetail(_ selected: [DiscoveredApp]) -> some View {
+        @Bindable var model = model
+        let updatable = model.updatableSelectedApps(among: apps)
+        let removable = model.removableSelectedApps(among: apps)
+        let totalSize = selected.reduce(Int64(0)) { $0 + $1.sizeBytes }
+        let batchBusy = model.isUpdatingAll || model.isBatchRemoving || model.preparingBatchRemove
+        Form {
+            Section {
+                VStack(alignment: .leading, spacing: Space.sm) {
+                    Text("\(selected.count) packages selected")
+                        .font(.title3.weight(.bold))
+                    Text("\(ByteCountFormatter.string(fromByteCount: totalSize, countStyle: .file)) total")
+                        .foregroundStyle(.secondary)
+                }
+            }
+            Section {
+                ForEach(selected) { app in
+                    HStack(spacing: Space.sm) {
+                        AppIcon(app: app, size: 20)
+                        Text(app.name).lineLimit(1)
+                        Spacer(minLength: Space.sm)
+                        if app.isOutdated {
+                            Text("\(app.version) → \(app.latestVersion)")
+                                .foregroundStyle(Palette.accentText)
+                                .fontWeight(.semibold)
+                        } else if app.version != "—" {
+                            Text(app.version)
+                                .foregroundStyle(.secondary)
+                        }
+                        Text(app.appKind.label)
+                            .foregroundStyle(.secondary)
+                    }
+                    .accessibilityLabel("\(app.name), \(app.appKind.label)")
+                }
+            }
+            Section("Actions") {
+                VStack(alignment: .leading, spacing: Space.sm) {
+                    if model.preparingBatchRemove {
+                        operationProgress(title: "Checking dependents…") { model.cancelBatchRemovePrep() }
+                    } else if model.isUpdatingAll {
+                        HStack(spacing: Space.sm) {
+                            ProgressView().controlSize(.small)
+                            Text("Updating selected… \(model.updateAllDoneCount) of \(model.updateAllTotalCount)")
+                            Spacer(minLength: Space.sm)
+                            Button("Cancel") { model.cancelUpdateAll() }
+                        }
+                    } else if model.isBatchRemoving {
+                        HStack(spacing: Space.sm) {
+                            ProgressView().controlSize(.small)
+                            Text("Removing selected… \(model.batchRemoveDoneCount) of \(model.batchRemoveTotalCount)")
+                            Spacer(minLength: Space.sm)
+                            Button("Cancel") { model.cancelBatchRemove() }
+                        }
+                    }
+                    if !batchBusy {
+                        FlowLayout(spacing: Space.sm, lineSpacing: Space.sm) {
+                            if !updatable.isEmpty {
+                                Button {
+                                    model.requestBatchUpdateConfirmation(among: apps)
+                                } label: {
+                                    Label("Update \(updatable.count) Selected", systemImage: "arrow.clockwise")
+                                }
+                                .buttonStyle(.borderedProminent)
+                                .help("Update the selected packages that have updates")
+                            }
+                            if !removable.isEmpty {
+                                Button(role: .destructive) {
+                                    model.requestBatchRemoveConfirmation(among: apps)
+                                } label: {
+                                    Label("Remove \(removable.count) Selected…", systemImage: "trash")
+                                        .foregroundStyle(.red)
+                                }
+                                .foregroundStyle(.red)
+                                .help("Remove the selected packages")
+                            }
+                            Button("Clear Selection") { model.clearSelection() }
+                                .buttonStyle(.bordered)
+                        }
+                    }
+                    if let log = model.operationLog, let logUUID = log.uuid,
+                       let logApp = selected.first(where: { $0.uuid == logUUID }) {
+                        operationLogView(for: logApp)
+                    }
+                    ForEach(selected) { app in
+                        if let failure = model.updateFailure, failure.uuid == app.uuid {
+                            Label(failure.message, systemImage: "exclamationmark.triangle")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                                .textSelection(.enabled)
+                        }
+                        if let failure = model.removeFailure, failure.uuid == app.uuid {
+                            Label(failure.message, systemImage: "exclamationmark.triangle")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                                .textSelection(.enabled)
+                        }
+                    }
+                }
+            }
+        }
+        .formStyle(.grouped)
+        .overlay(alignment: .bottom) { toastOverlay }
+        .animation(quickAnimation, value: model.operationToast?.id)
+        .confirmationDialog(batchUpdateTitle,
+                            isPresented: $model.batchUpdateConfirmation, titleVisibility: .visible) {
+            Button("Update Selected") { model.confirmBatchUpdate(among: apps) }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text(batchUpdateMessage(updatable))
+        }
+        .confirmationDialog(batchRemoveTitle,
+                            isPresented: $model.batchRemoveConfirmation, titleVisibility: .visible) {
+            Button("Remove Selected", role: .destructive) { model.confirmBatchRemove(among: apps) }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text(batchRemoveMessage(removable))
+        }
+        .gridArea("detail")
+    }
+
+    private var batchUpdateTitle: String {
+        let count = model.batchUpdatePendingUUIDs.count
+        return count == 1 ? "Update 1 selected package?" : "Update \(count) selected packages?"
+    }
+
+    private var batchRemoveTitle: String {
+        let count = model.batchRemovePendingUUIDs.count
+        return count == 1 ? "Remove 1 selected package?" : "Remove \(count) selected packages?"
+    }
+
+    private func batchUpdateMessage(_ pending: [DiscoveredApp]) -> String {
+        "These exact commands will run sequentially:\n\n" + pending.map { app in
+            "\(app.name):\n\(model.updateCommandDisplay(for: app) ?? "Couldn't find \(model.managerName(for: app))")"
+        }.joined(separator: "\n\n")
+    }
+
+    private func batchRemoveMessage(_ pending: [DiscoveredApp]) -> String {
+        pending.map { app in
+            var lines = ["\(app.name)"]
+            let files = model.removalPlan(for: app, among: apps)
+            if !files.isEmpty {
+                lines.append("Remove:\n" + files.joined(separator: "\n"))
+            }
+            lines.append("This will run:\n\(model.removalCommandText(for: app))")
+            let blockers = app.appKind == .brew && !app.isCask
+                ? (model.batchRemoveUsesNames[app.uuid] ?? [])
+                : model.usedBy(app, among: apps).map(\.name)
+            if !blockers.isEmpty {
+                lines.append("Also used by: \(blockers.joined(separator: ", ")). They may stop working.")
+            }
+            return lines.joined(separator: "\n")
+        }.joined(separator: "\n\n")
     }
 
     private func fieldKey(_ name: String, _ app: DiscoveredApp) -> String {
@@ -513,8 +757,13 @@ struct AppDetail: View {
     /// the dependents come from the found trees; for Homebrew from
     /// `brew uses`, fetched when the confirmation was requested.
     private func removalMessage(for app: DiscoveredApp, dependents: [DiscoveredApp]) -> String {
-        var text = "This will remove:\n" + model.removalPlan(for: app, among: apps).joined(separator: "\n")
-        let blockers = app.appKind == .brew ? model.removeUsesNames : dependents.map(\.name)
+        var text = "\(app.name) will be removed."
+        let files = model.removalPlan(for: app, among: apps)
+        if !files.isEmpty {
+            text += "\n\nThis will remove:\n" + files.joined(separator: "\n")
+        }
+        text += "\n\nThis will run:\n" + model.removalCommandText(for: app)
+        let blockers = app.appKind == .brew && !app.isCask ? model.removeUsesNames : dependents.map(\.name)
         if !blockers.isEmpty {
             text += "\n\nAlso used by: \(blockers.joined(separator: ", ")). They may stop working."
         }
