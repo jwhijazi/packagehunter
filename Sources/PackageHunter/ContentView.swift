@@ -6,10 +6,12 @@ import SwiftUI
 struct ContentView: View {
     @Environment(AppModel.self) private var model
     @Environment(\.openSettings) private var openSettings
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Query(sort: \DiscoveredApp.name) private var apps: [DiscoveredApp]
 
     var body: some View {
-        NavigationSplitView {
+        @Bindable var model = model
+        return NavigationSplitView {
             sidebar
         } content: {
             AppList(page: model.sidebar ?? .all)
@@ -32,6 +34,20 @@ struct ContentView: View {
             model.backfillBrewDetailsIfNeeded()
             model.autoCheckUpdatesIfNeeded()
         }
+        .overlay(alignment: .top) {
+            if model.commandPalettePresented {
+                ZStack(alignment: .top) {
+                    Color.black.opacity(0.08)
+                        .ignoresSafeArea()
+                        .onTapGesture { model.commandPalettePresented = false }
+                    CommandPaletteView(isPresented: $model.commandPalettePresented,
+                                       openSettings: { openSettings() })
+                        .padding(.top, Space.xxl)
+                }
+                .transition(.opacity)
+            }
+        }
+        .animation(reduceMotion ? nil : Motion.quick, value: model.commandPalettePresented)
     }
 
     private var sidebar: some View {
@@ -79,6 +95,8 @@ struct AppList: View {
     // APP_SEARCH pre-fills the field so snapshots can show a search
     // in flight (tools/snap.sh never types).
     @State private var searchText = ProcessInfo.processInfo.environment["APP_SEARCH"] ?? ""
+    @State private var searchScope: SearchScope = .all
+    @FocusState private var searchFocused: Bool
     /// The Table view's own column sort (S-044), seeded from the
     /// stored sort order on first appearance.
     @State private var tableSortOrder: [KeyPathComparator<DiscoveredApp>] =
@@ -86,12 +104,31 @@ struct AppList: View {
     @State private var didSyncTableSort = false
 
     private var visible: [DiscoveredApp] {
-        model.visibleApps(from: apps, page: page, searchText: searchText)
+        model.visibleApps(from: apps, page: page, searchText: searchText, scope: searchScope)
     }
 
-    /// List title with its row count: "Homebrew · 49" (S-044).
+    /// Whether search/scope/filters narrow what's shown (S-048).
+    private var isFiltering: Bool {
+        !trimmedSearch.isEmpty || searchScope != .all
+            || model.hasActiveFilters || model.sourceFolderFilter != nil
+    }
+
+    /// List title with its row count: "Homebrew · 49" (S-044); while
+    /// filtering it counts shown rows instead (S-048).
     private var listTitle: String {
-        "\(page.title) · \(model.pageCount(page, among: apps))"
+        if isFiltering && page != .health {
+            return "\(page.title) · \(visible.count) shown"
+        }
+        return "\(page.title) · \(model.pageCount(page, among: apps))"
+    }
+
+    private func matchesScope(_ app: DiscoveredApp) -> Bool {
+        switch searchScope {
+        case .all: true
+        case .installed: !app.isBrokenSymlink
+        case .outdated: app.isOutdated
+        case .favorites: app.isStarred
+        }
     }
 
     /// The Kind label/column shows only where rows of mixed kinds
@@ -136,6 +173,19 @@ struct AppList: View {
         model.pendingUpdates(among: apps)
     }
 
+    /// Multi-selection binding for the List (S-047), converting
+    /// through the model's uuid set in visible order.
+    private var listSelectionBinding: Binding<Set<UUID>> {
+        Binding(
+            get: { model.selectedUUIDs },
+            set: { model.setSelectedUUIDs($0, orderedBy: visible.map(\.uuid)) })
+    }
+
+    /// Visible rows under the current grouping (S-048), nil when off.
+    private var visibleGroups: [(title: String, apps: [DiscoveredApp])]? {
+        model.groupedApps(visible)
+    }
+
     private var pendingTitle: String {
         pending.count == 1 ? "Update 1 package?" : "Update \(pending.count) packages?"
     }
@@ -163,15 +213,19 @@ struct AppList: View {
     /// Health findings (S-035), search-filtered like the normal list.
     private var healthBroken: [DiscoveredApp] {
         model.brokenLinks(among: apps).filter {
-            trimmedSearch.isEmpty || $0.name.localizedCaseInsensitiveContains(trimmedSearch)
-                || $0.path.localizedCaseInsensitiveContains(trimmedSearch)
+            matchesScope($0)
+                && (trimmedSearch.isEmpty || $0.name.localizedCaseInsensitiveContains(trimmedSearch)
+                    || $0.path.localizedCaseInsensitiveContains(trimmedSearch))
         }
     }
 
     private var healthShadowed: [(name: String, apps: [DiscoveredApp])] {
-        model.shadowedCommands(among: apps).filter {
-            trimmedSearch.isEmpty || $0.name.localizedCaseInsensitiveContains(trimmedSearch)
-        }
+        model.shadowedCommands(among: apps)
+            .map { group in (name: group.name, apps: group.apps.filter { matchesScope($0) }) }
+            .filter { !$0.apps.isEmpty }
+            .filter {
+                trimmedSearch.isEmpty || $0.name.localizedCaseInsensitiveContains(trimmedSearch)
+            }
     }
 
     private var healthUnlinked: [String] {
@@ -182,6 +236,18 @@ struct AppList: View {
 
     private var healthEmpty: Bool {
         healthBroken.isEmpty && healthShadowed.isEmpty && healthUnlinked.isEmpty
+    }
+
+    /// Grouped sections for the normal list (S-048).
+    @ViewBuilder
+    private func groupedSections(_ groups: [(title: String, apps: [DiscoveredApp])]) -> some View {
+        ForEach(groups, id: \.title) { group in
+            Section("\(group.title) (\(group.apps.count))") {
+                ForEach(group.apps) { app in
+                    appRow(app)
+                }
+            }
+        }
     }
 
     /// One selectable app row with its context menu — shared by the
@@ -282,27 +348,164 @@ struct AppList: View {
         }
     }
 
-    private func syncTableSort() {
-        guard !didSyncTableSort else { return }
-        didSyncTableSort = true
-        switch model.sortOrder {
-        case .size:
-            tableSortOrder = [KeyPathComparator(\.sizeBytes, order: .reverse)]
-        case .name, .kind:
-            tableSortOrder = [KeyPathComparator(\.name, order: .forward)]
-        }
+
+    /// Empty states for the list (extracted so `body` type-checks).
+    @ViewBuilder
+    private var emptyState: some View {
+            if !model.isScanning && (visible.isEmpty || (page == .health && healthEmpty)) {
+                if !trimmedSearch.isEmpty {
+                    ContentUnavailableView {
+                        Label("No Apps Match “\(trimmedSearch)”", systemImage: "magnifyingglass")
+                    } actions: {
+                        Button("Clear Search") { searchText = "" }
+                            .buttonStyle(.borderedProminent)
+                    }
+                } else if page == .health {
+                    ContentUnavailableView {
+                        Label("No Health Findings", systemImage: page.symbol)
+                    } description: {
+                        Text("Your links are healthy.")
+                    } actions: {
+                        Button("Scan Now") { model.scanNow() }
+                            .buttonStyle(.borderedProminent)
+                    }
+                } else if page == .favorites {
+                    ContentUnavailableView {
+                        Label("No Favorites", systemImage: page.symbol)
+                    } description: {
+                        Text("Star an app to pin it here.")
+                    }
+                } else if model.sourceFolderFilter != nil {
+                    ContentUnavailableView {
+                        Label("No Apps in This Folder", systemImage: "folder")
+                    } actions: {
+                        Button("Clear") { model.sourceFolderFilter = nil }
+                            .buttonStyle(.borderedProminent)
+                    }
+                } else if page == .updates {
+                    ContentUnavailableView {
+                        Label("No Updates Available", systemImage: page.symbol)
+                    } description: {
+                        Text("Everything found is up to date.")
+                    } actions: {
+                        Button("Check for Updates") { model.checkForUpdates() }
+                            .buttonStyle(.borderedProminent)
+                        Button("Scan Now") { model.scanNow() }
+                    }
+                } else {
+                    ContentUnavailableView {
+                        Label(emptyTitle, systemImage: page.symbol)
+                    } description: {
+                        Text("PackageHunter scans the folders where npm, shell, and Swift tools install.")
+                    } actions: {
+                        Button("Scan Now") { model.scanNow() }
+                            .buttonStyle(.borderedProminent)
+                    }
+                }
+            }
     }
 
-    var body: some View {
-        @Bindable var model = model
-        let listSelection = Binding<Set<UUID>>(
-            get: { model.selectedUUIDs },
-            set: { model.setSelectedUUIDs($0, orderedBy: visible.map(\.uuid)) })
-        return Group {
+    @ToolbarContentBuilder
+    private var listToolbar: some ToolbarContent {
+            ToolbarItem {
+                Button { model.toggleListViewMode() } label: {
+                    Image(systemName: model.listViewMode == .list ? "tablecells" : "list.bullet")
+                }
+                .disabled(page == .health || page == .storage)
+                .help(page == .health || page == .storage ? "This page always shows as a list"
+                      : (model.listViewMode == .list ? "Show as Table" : "Show as List"))
+                .accessibilityLabel(model.listViewMode == .list ? "Show as Table" : "Show as List")
+            }
+            ToolbarItem {
+                Menu {
+                    Toggle("Outdated Only", isOn: Binding(get: { model.filterOutdatedOnly }, set: { model.filterOutdatedOnly = $0 }))
+                    Toggle("Hide Dependencies", isOn: Binding(get: { model.filterHideDependencies }, set: { model.filterHideDependencies = $0 }))
+                    Divider()
+                    ForEach(ListGrouping.allCases) { grouping in
+                        Button { model.listGrouping = grouping } label: {
+                            HStack {
+                                Text("Group by \(grouping.title)")
+                                if model.listGrouping == grouping {
+                                    Spacer()
+                                    Image(systemName: "checkmark")
+                                }
+                            }
+                        }
+                    }
+                    if model.hasActiveFilters {
+                        Divider()
+                        Button("Clear Filters") { model.clearFilters() }
+                    }
+                } label: {
+                    Label(model.hasActiveFilters ? "Filter · \(model.activeFilterCount)" : "Filter",
+                          systemImage: model.hasActiveFilters
+                              ? "line.3.horizontal.decrease.circle.fill"
+                              : "line.3.horizontal.decrease.circle")
+                        .labelStyle(.titleAndIcon)
+                }
+                .help("Filter and group apps")
+                .accessibilityLabel("Filter and group apps\(model.hasActiveFilters ? ", \(model.activeFilterCount) active" : "")")
+                .disabled(page == .health)
+            }
+            ToolbarItem {
+                Menu {
+                    ForEach(SortOrder.allCases) { order in
+                        Button { model.sortOrder = order } label: {
+                            HStack {
+                                Text(order.label)
+                                if model.sortOrder == order {
+                                    Spacer()
+                                    Image(systemName: "checkmark")
+                                }
+                            }
+                        }
+                    }
+                } label: {
+                    Label("Sort: \(model.sortOrder.label)", systemImage: "arrow.up.arrow.down")
+                        .labelStyle(.titleAndIcon)
+                }
+                .help("Sort apps (currently by \(model.sortOrder.label.lowercased()))")
+                .accessibilityLabel("Sort apps")
+            }
+            ToolbarItem {
+                Button { model.checkForUpdates() } label: {
+                    Label("Check for Updates", systemImage: "arrow.down.circle")
+                        .labelStyle(.titleAndIcon)
+                }
+                .help("Ask the npm registry for the latest version of each npm app")
+                .accessibilityLabel("Check for Updates")
+                .disabled(model.isCheckingUpdates || model.isScanning)
+            }
+            ToolbarItem {
+                Button { model.requestUpdateAllConfirmation(among: apps) } label: {
+                    Label(pending.isEmpty ? "Update All" : "Update All (\(pending.count))",
+                          systemImage: "arrow.down.circle.fill")
+                        .labelStyle(.titleAndIcon)
+                }
+                .help(pending.isEmpty ? "No updates available — press Check for Updates first" : "Update \(pending.count) package\(pending.count == 1 ? "" : "s")")
+                .accessibilityLabel(pending.isEmpty ? "Update All" : "Update All, \(pending.count) pending")
+                .disabled(pending.isEmpty || model.updatingUUID != nil || model.isCheckingUpdates || model.isBatchRemoving)
+            }
+            ToolbarItem {
+                Button { model.scanNow() } label: {
+                    Label("Refresh List", systemImage: "arrow.clockwise")
+                        .labelStyle(.titleAndIcon)
+                }
+                .help("Rescan the known folders and rebuild the list (⌘R)")
+                .accessibilityLabel("Refresh List")
+                .disabled(model.isScanning)
+            }
+    }
+
+
+    /// The list/table surface (extracted so `body` type-checks).
+    @ViewBuilder
+    private var listContent: some View {
+Group {
             if page != .health && page != .storage && model.listViewMode == .table {
                 tableView
             } else {
-            List(selection: listSelection) {
+            List(selection: listSelectionBinding) {
             if page != .health, let folder = model.sourceFolderFilter {
                 HStack(spacing: Space.sm) {
                     Image(systemName: "folder")
@@ -388,74 +591,58 @@ struct AppList: View {
                 }
                 .padding(.vertical, Space.xs)
             }
-            ForEach(visible) { appRow($0) }
+            if let groups = visibleGroups {
+                groupedSections(groups)
+            } else {
+                ForEach(visible) { appRow($0) }
             }
             }
             }
-        }
-        .searchable(text: $searchText, prompt: "Search")
-        .onAppear { syncTableSort() }
-        .onChange(of: page) { _, _ in pruneSelection() }
-        .onChange(of: searchText) { _, _ in pruneSelection() }
-        .confirmationDialog(pendingTitle, isPresented: $model.updateAllConfirmation, titleVisibility: .visible) {
-            Button("Update All") { model.confirmUpdateAll(among: apps) }
-            Button("Cancel", role: .cancel) {}
-        } message: {
-            Text(pendingMessage)
-        }
-        .overlay {
-            if !model.isScanning && (visible.isEmpty || (page == .health && healthEmpty)) {
-                if !trimmedSearch.isEmpty {
-                    ContentUnavailableView {
-                        Label("No Apps Match “\(trimmedSearch)”", systemImage: "magnifyingglass")
-                    } actions: {
-                        Button("Clear Search") { searchText = "" }
-                            .buttonStyle(.borderedProminent)
-                    }
-                } else if page == .health {
-                    ContentUnavailableView {
-                        Label("No Health Findings", systemImage: page.symbol)
-                    } description: {
-                        Text("Your links are healthy.")
-                    } actions: {
-                        Button("Scan Now") { model.scanNow() }
-                            .buttonStyle(.borderedProminent)
-                    }
-                } else if page == .favorites {
-                    ContentUnavailableView {
-                        Label("No Favorites", systemImage: page.symbol)
-                    } description: {
-                        Text("Star an app to pin it here.")
-                    }
-                } else if model.sourceFolderFilter != nil {
-                    ContentUnavailableView {
-                        Label("No Apps in This Folder", systemImage: "folder")
-                    } actions: {
-                        Button("Clear") { model.sourceFolderFilter = nil }
-                            .buttonStyle(.borderedProminent)
-                    }
-                } else if page == .updates {
-                    ContentUnavailableView {
-                        Label("No Updates Available", systemImage: page.symbol)
-                    } description: {
-                        Text("Everything found is up to date.")
-                    } actions: {
-                        Button("Check for Updates") { model.checkForUpdates() }
-                            .buttonStyle(.borderedProminent)
-                        Button("Scan Now") { model.scanNow() }
-                    }
-                } else {
-                    ContentUnavailableView {
-                        Label(emptyTitle, systemImage: page.symbol)
-                    } description: {
-                        Text("PackageHunter scans the folders where npm, shell, and Swift tools install.")
-                    } actions: {
-                        Button("Scan Now") { model.scanNow() }
-                            .buttonStyle(.borderedProminent)
-                    }
-                }
             }
         }
+    }
+    private func syncTableSort() {
+        guard !didSyncTableSort else { return }
+        didSyncTableSort = true
+        switch model.sortOrder {
+        case .size:
+            tableSortOrder = [KeyPathComparator(\.sizeBytes, order: .reverse)]
+        case .name, .kind:
+            tableSortOrder = [KeyPathComparator(\.name, order: .forward)]
+        }
+    }
+
+    var body: some View {
+        @Bindable var model = model
+        // Split into named steps so the compiler type-checks the
+        // long modifier chain in pieces.
+        let searchableList = listContent
+            .searchable(text: $searchText, prompt: "Search")
+            .searchScopes($searchScope) {
+                Text("All").tag(SearchScope.all)
+                Text("Installed").tag(SearchScope.installed)
+                Text("Outdated").tag(SearchScope.outdated)
+                Text("Favorites").tag(SearchScope.favorites)
+            }
+            .searchFocused($searchFocused)
+        let observedList = searchableList
+            .onChange(of: model.searchFocusRequest) { _, newValue in
+                if newValue > 0 { searchFocused = true }
+            }
+            .onChange(of: searchScope) { _, _ in pruneSelection() }
+            .onChange(of: model.activeFilterCount) { _, _ in pruneSelection() }
+            .onAppear { syncTableSort() }
+            .onChange(of: page) { _, _ in pruneSelection() }
+            .onChange(of: searchText) { _, _ in pruneSelection() }
+        let dialogList = observedList
+            .confirmationDialog(pendingTitle, isPresented: $model.updateAllConfirmation, titleVisibility: .visible) {
+                Button("Update All") { model.confirmUpdateAll(among: apps) }
+                Button("Cancel", role: .cancel) {}
+            } message: {
+                Text(pendingMessage)
+            }
+        return dialogList
+        .overlay { emptyState }
         .safeAreaInset(edge: .bottom) {
             if !model.scanErrorLines.isEmpty {
                 VStack(alignment: .leading, spacing: Space.xs) {
@@ -471,53 +658,7 @@ struct AppList: View {
         }
         .gridArea("apps")
         .navigationTitle(listTitle)
-        .toolbar {
-            ToolbarItem {
-                Button { model.toggleListViewMode() } label: {
-                    Image(systemName: model.listViewMode == .list ? "tablecells" : "list.bullet")
-                }
-                .disabled(page == .health || page == .storage)
-                .help(page == .health || page == .storage ? "This page always shows as a list"
-                      : (model.listViewMode == .list ? "Show as Table" : "Show as List"))
-                .accessibilityLabel(model.listViewMode == .list ? "Show as Table" : "Show as List")
-            }
-            ToolbarItem {
-                Menu {
-                    ForEach(SortOrder.allCases) { order in
-                        Button { model.sortOrder = order } label: {
-                            HStack {
-                                Text(order.label)
-                                if model.sortOrder == order {
-                                    Spacer()
-                                    Image(systemName: "checkmark")
-                                }
-                            }
-                        }
-                    }
-                } label: {
-                    Label("Sort", systemImage: "arrow.up.arrow.down")
-                }
-                .help("Sort apps")
-                .accessibilityLabel("Sort apps")
-            }
-            ToolbarItem {
-                Button("Check for Updates", systemImage: "arrow.down.circle") { model.checkForUpdates() }
-                    .help("Check for updates for npm apps")
-                    .disabled(model.isCheckingUpdates || model.isScanning)
-            }
-            ToolbarItem {
-                Button { model.requestUpdateAllConfirmation(among: apps) } label: {
-                    Label(pending.isEmpty ? "Update All" : "Update All (\(pending.count))", systemImage: "arrow.down.circle.fill")
-                }
-                .help(pending.isEmpty ? "No updates available — press Check for Updates first" : "Update \(pending.count) package\(pending.count == 1 ? "" : "s")")
-                .disabled(pending.isEmpty || model.updatingUUID != nil || model.isCheckingUpdates || model.isBatchRemoving)
-            }
-            ToolbarItem {
-                Button("Scan Now", systemImage: "arrow.clockwise") { model.scanNow() }
-                    .help("Scan the known folders for apps (⌘R)")
-                    .disabled(model.isScanning)
-            }
-        }
+        .toolbar { listToolbar }
     }
 }
 

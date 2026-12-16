@@ -1245,6 +1245,51 @@ UX:
   operation output is selectable text; batch panel rows keep
   name/Kind/version labels
 
+## M19 — Toolbar, search scopes, command palette, filters
+
+### S-048 Clear toolbar actions, scoped search, ⌘K palette, visible filter state
+As the user, I can tell Check for Updates, Update All, and Refresh
+List apart at a glance, scope a search to All / Installed / Outdated
+/ Favorites, jump anywhere with a command palette, and see exactly
+which filters and grouping are active.
+Screens: all-light.png (toolbar labels, Filter menu state)
+Depends: S-009, S-012, S-033, S-044
+Acceptance:
+- [self] Search scopes filter the page's rows: Installed excludes
+  broken links, Outdated keeps only known-newer apps, Favorites
+  keeps only starred; the Outdated Only filter and Hide
+  Dependencies filter (brew rows installed as dependencies) compose
+  with scopes and search text; grouping by Source (Kind) or Tap
+  returns labelled groups preserving the current sort.
+- [snap] Toolbar Check for Updates, Update All, and Refresh List
+  carry distinct symbols, visible title+icon labels, and help text;
+  the Sort button names the current order and the Filter button
+  shows its active count (or plain "Filter"); the list title shows
+  the shown-row count while any filter/scope/search is active.
+- [manual] ⌘F focuses the search field; ⌘K opens the command
+  palette with autofocused field, ↑/↓ + Return navigation, and
+  Escape/click-away dismissal; palette entries run commands (scan,
+  check, update all, view-mode toggle, page jumps, sort, filter
+  toggles, Settings) and select packages.
+Status: done
+
+UX:
+- Flow: toolbar labels/tooltips orient -> ⌘F scopes a search ->
+  Filter menu toggles outdated/dependencies/grouping with its
+  count on the button -> ⌘K palette for jumping/running anything
+- Surface: toolbar (distinct titled actions), search field scopes
+  (built into the list), Filter/Sort menus (current state shown),
+  palette overlay anchored top-center of the main window
+- States: no filters = "Filter"; active = "Filter · N" and the
+  list title counts shown rows; scope picker rides the search field
+- Words: "Refresh List" (the scan, toolbar), "Check for Updates",
+  "Update All (N)", scopes All / Installed / Outdated / Favorites,
+  filter items "Outdated Only", "Hide Dependencies", grouping
+  "Group by: None / Source / Tap"
+- Access: every toolbar action has a text label and help; palette
+  rows are buttons in tab order with keyboard selection mirrored
+  in VoiceOver labels
+
 ## Later
 - S-040 Open-source release: final name and bundle ID, notarized DMG,
   README with screenshots. Preceded by a full `mac-design` audit pass

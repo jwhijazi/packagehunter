@@ -32,6 +32,12 @@ struct PackageHunterApp: App {
         .commands {
             SidebarCommands()
             ToolbarCommands()
+            CommandGroup(after: .sidebar) {
+                Button("Command Palette") { model.commandPalettePresented.toggle() }
+                    .keyboardShortcut("k", modifiers: [.command])
+                Button("Search") { model.requestSearchFocus() }
+                    .keyboardShortcut("f", modifiers: [.command])
+            }
             CommandGroup(replacing: .newItem) {
                 Button("Quick Search") { model.quickSearchToggle?() }
                 Button("Scan Now") { model.scanNow() }

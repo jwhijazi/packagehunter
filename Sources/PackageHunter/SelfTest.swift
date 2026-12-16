@@ -444,6 +444,74 @@ enum SelfTest {
                 try? context.save()
             }
 
+            // Search scopes, filters, and grouping (S-048).
+            model.filterOutdatedOnly = false
+            model.filterHideDependencies = false
+            model.listGrouping = .none
+            model.insertScanned(ScannedApp(name: "scope-a", kind: .npm, path: "/tmp/ph-self/scope-a",
+                                            sourceFolder: "/tmp/ph-self", entryType: .binary, version: "1.0.0"))
+            model.insertScanned(ScannedApp(name: "scope-b", kind: .npm, path: "/tmp/ph-self/scope-b",
+                                            sourceFolder: "/tmp/ph-self", entryType: .binary, version: "1.0.0"))
+            model.insertScanned(ScannedApp(name: "scope-c", kind: .shell, path: "/tmp/ph-self/scope-c",
+                                            sourceFolder: "/tmp/ph-self", entryType: .symlink,
+                                            symlinkTarget: "/tmp/ph-self/missing-scope-target"))
+            model.insertScanned(ScannedApp(name: "depbrew", kind: .brew, path: "/opt/homebrew/Cellar/depbrew/1.0",
+                                            sourceFolder: "/opt/homebrew/bin", entryType: .packageFolder,
+                                            version: "1.0", formula: "depbrew"))
+            model.insertScanned(ScannedApp(name: "mainbrew", kind: .brew, path: "/opt/homebrew/Cellar/mainbrew/1.0",
+                                            sourceFolder: "/opt/homebrew/bin", entryType: .packageFolder,
+                                            version: "1.0", formula: "mainbrew"))
+            for (rowName, latest, starred, tap, depsFetched, onRequest) in [
+                ("scope-a", "2.0.0", false, "", false, true),
+                ("scope-b", "", true, "", false, true),
+                ("scope-c", "", false, "", false, true),
+                ("depbrew", "", false, "homebrew/core", true, false),
+                ("mainbrew", "", false, "homebrew/core", true, true),
+            ] {
+                if let row = apps().first(where: { $0.name == rowName }) {
+                    row.latestVersion = latest
+                    row.isStarred = starred
+                    row.tap = tap
+                    row.brewDepsFetched = depsFetched
+                    row.installedOnRequest = onRequest
+                }
+            }
+            try? context.save()
+            let scopeNames: (SearchScope) -> [String] = { scope in
+                model.visibleApps(from: apps(), page: .all, searchText: "", scope: scope).map(\.name)
+            }
+            check("search scopes split installed, outdated, and favorites",
+                  scopeNames(.outdated).contains("scope-a")
+                    && scopeNames(.favorites).contains("scope-b")
+                    && scopeNames(.installed).contains("scope-a")
+                    && !scopeNames(.installed).contains("scope-c"))
+            model.filterOutdatedOnly = true
+            check("outdated-only filter composes with scopes",
+                  model.visibleApps(from: apps(), page: .all, searchText: "").map(\.name).contains("scope-a")
+                    && !model.visibleApps(from: apps(), page: .all, searchText: "").contains { $0.name == "scope-b" })
+            model.filterOutdatedOnly = false
+            model.filterHideDependencies = true
+            check("hide-dependencies filter drops dependency-installed brew rows",
+                  !model.visibleApps(from: apps(), page: .brew, searchText: "").contains { $0.name == "depbrew" }
+                    && model.visibleApps(from: apps(), page: .brew, searchText: "").contains { $0.name == "mainbrew" })
+            model.filterHideDependencies = false
+            model.listGrouping = .tap
+            let tapGroups = model.groupedApps(apps().filter { ["depbrew", "mainbrew", "scope-a"].contains($0.name) })
+            check("grouping by tap puts brew rows under their tap",
+                  tapGroups?.map(\.title) == ["homebrew/core", "npm"]
+                    && tapGroups?.first?.apps.count == 2)
+            model.listGrouping = .source
+            check("grouping by source puts rows under their kind",
+                  model.groupedApps(apps().filter { ["depbrew", "scope-a"].contains($0.name) })?.map(\.title)
+                    == ["Homebrew", "npm"])
+            model.listGrouping = .none
+            for rowName in ["scope-a", "scope-b", "scope-c", "depbrew", "mainbrew"] {
+                if let row = apps().first(where: { $0.name == rowName }) {
+                    context.delete(row)
+                }
+            }
+            try? context.save()
+
             // S-046: brew detail backfill fills license, tap, caveats,
             // install date, service, origin, and dependencies on a
             // stored row that predates those fields.

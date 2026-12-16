@@ -31,6 +31,9 @@ for milestone 1; later stories add terms before they are built.
 | Pinned (action) | Holding a Homebrew package at its installed version with `brew pin` until unpinned; unrelated to Favorite stars | Held, Frozen (on screen) |
 | Operation Output | The expandable log of the exact manager command and its streamed output for an update, removal, or pin | Console, Terminal (in-app) |
 | Selected (batch) | The set of packages chosen with ⌘/Shift-click; batch actions apply to the eligible subset | Checked, Marked |
+| Refresh List | Rescan the known folders and rebuild the list (the toolbar action formerly Scan Now) | Rescan (toolbar), Reload |
+| Command Palette | The ⌘K overlay for running commands and jumping to packages by name | Spotlight (in-app), Quick Actions |
+| Search Scope | All / Installed / Outdated / Favorites narrowing inside the search field | Segment, Tab |
 | Updates Available | The Library page listing everything with a newer version known — checked npm updates and brew-reported outdated formulae/casks | Pending Updates |
 | Storage | The Maintenance page grouping every found app by Kind, largest first, with each group's total size | Disk Usage |
 | Swift Binaries | Commands installed with `swift package install` (`~/.swiftpm/bin`) — the Kind "Swift"; not Swift Packages, which are source checkouts | Swift (page title) |

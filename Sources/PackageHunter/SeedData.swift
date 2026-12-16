@@ -154,6 +154,18 @@ enum SeedData {
         // Land on the app with a dependency tree, so detail snapshots
         // show the whole inspect story at once.
         model.selection = inserted.first { $0.name == "eslint" }?.uuid
+        // Snapshot-only filter/grouping state (S-048).
+        if let groupingName = ProcessInfo.processInfo.environment["APP_GROUPING"],
+           let grouping = ListGrouping(rawValue: groupingName) {
+            model.listGrouping = grouping
+        }
+        if ProcessInfo.processInfo.environment["APP_FILTER_OUTDATED"] == "1" {
+            model.filterOutdatedOnly = true
+        }
+        // Snapshot-only command palette (S-048).
+        if ProcessInfo.processInfo.environment["APP_PALETTE"] == "1" {
+            model.commandPalettePresented = true
+        }
         // Snapshot-only batch panel (S-047): three packages selected.
         if ProcessInfo.processInfo.environment["APP_BATCH_SELECTION"] == "1" {
             let batchIDs = Set(inserted

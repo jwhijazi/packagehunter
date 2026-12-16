@@ -319,6 +319,41 @@ enum ListViewMode: String, CaseIterable, Identifiable {
     }
 }
 
+/// Search-field scopes (S-048), shown when the field is active:
+/// All (the page, as-is), Installed (no broken links), Outdated
+/// (known newer version), Favorites (starred).
+enum SearchScope: String, CaseIterable, Identifiable {
+    case all, installed, outdated, favorites
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .all: "All"
+        case .installed: "Installed"
+        case .outdated: "Outdated"
+        case .favorites: "Favorites"
+        }
+    }
+}
+
+/// Optional grouping of the normal list (S-048). None keeps the
+/// flat sorted list; Source groups by Kind, Tap by Homebrew tap
+/// (other kinds by their Kind).
+enum ListGrouping: String, CaseIterable, Identifiable {
+    case none, source, tap
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .none: "None"
+        case .source: "Source"
+        case .tap: "Tap"
+        }
+    }
+}
+
 /// How the list is ordered. The choice is stored and survives a restart.
 enum SortOrder: String, CaseIterable, Identifiable {
     case name, kind, size
@@ -492,6 +527,78 @@ final class AppModel {
 
     func toggleListViewMode() {
         listViewMode = listViewMode == .list ? .table : .list
+    }
+
+    // MARK: - Search scope, filters, grouping, palette (S-048)
+
+    /// Set by the ⌘F menu item; the list focuses its search field.
+    var searchFocusRequest = 0
+    /// The ⌘K command palette overlay (S-048).
+    var commandPalettePresented = false
+
+    func requestSearchFocus() {
+        searchFocusRequest += 1
+    }
+
+    var filterOutdatedOnly: Bool = UserDefaults.standard.object(forKey: "filter.outdatedOnly") as? Bool ?? false {
+        didSet {
+            if !Store.isOverridden {
+                UserDefaults.standard.set(filterOutdatedOnly, forKey: "filter.outdatedOnly")
+            }
+        }
+    }
+    var filterHideDependencies: Bool = UserDefaults.standard.object(forKey: "filter.hideDependencies") as? Bool ?? false {
+        didSet {
+            if !Store.isOverridden {
+                UserDefaults.standard.set(filterHideDependencies, forKey: "filter.hideDependencies")
+            }
+        }
+    }
+    var listGrouping: ListGrouping = ListGrouping(rawValue: UserDefaults.standard.string(forKey: "list.grouping") ?? "") ?? .none {
+        didSet {
+            if !Store.isOverridden {
+                UserDefaults.standard.set(listGrouping.rawValue, forKey: "list.grouping")
+            }
+        }
+    }
+
+    /// How many filters are on — the Filter button's visible count.
+    var activeFilterCount: Int {
+        (filterOutdatedOnly ? 1 : 0) + (filterHideDependencies ? 1 : 0)
+            + (listGrouping != .none ? 1 : 0)
+    }
+
+    var hasActiveFilters: Bool { activeFilterCount > 0 }
+
+    func clearFilters() {
+        filterOutdatedOnly = false
+        filterHideDependencies = false
+        listGrouping = .none
+    }
+
+    /// A row's group title under the current grouping (S-048).
+    func groupTitle(for app: DiscoveredApp) -> String {
+        switch listGrouping {
+        case .none:
+            return ""
+        case .source:
+            return app.appKind.label
+        case .tap:
+            if app.appKind == .brew {
+                return app.tap.isEmpty ? "Homebrew" : app.tap
+            }
+            return app.appKind.label
+        }
+    }
+
+    /// Visible rows grouped for sectioned display, preserving the
+    /// incoming order inside each group; nil when grouping is off.
+    func groupedApps(_ apps: [DiscoveredApp]) -> [(title: String, apps: [DiscoveredApp])]? {
+        guard listGrouping != .none else { return nil }
+        let grouped = Dictionary(grouping: apps, by: { groupTitle(for: $0) })
+        return grouped.keys
+            .sorted { $0.localizedStandardCompare($1) == .orderedAscending }
+            .map { (title: $0, apps: grouped[$0] ?? []) }
     }
     private var hasScannedThisLaunch = false
     /// Settings reopens on the last tab. Test and snapshot runs leave it alone.
@@ -687,8 +794,30 @@ final class AppModel {
             .sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
     }
 
-    func visibleApps(from apps: [DiscoveredApp], page: SidebarItem, searchText: String) -> [DiscoveredApp] {
+    func visibleApps(from apps: [DiscoveredApp], page: SidebarItem, searchText: String,
+                     scope: SearchScope = .all) -> [DiscoveredApp] {
         var result = (page == .health || page == .storage) ? apps : apps.filter { isOnPage($0, page: page) }
+        switch scope {
+        case .all:
+            break
+        case .installed:
+            // Found means present at scan time; a broken symlink
+            // target is the one "not actually installed" signal.
+            result = result.filter { !$0.isBrokenSymlink }
+        case .outdated:
+            result = result.filter(\.isOutdated)
+        case .favorites:
+            result = result.filter(\.isStarred)
+        }
+        if filterOutdatedOnly {
+            result = result.filter(\.isOutdated)
+        }
+        if filterHideDependencies {
+            // Brew rows brew reported as installed-as-dependency (S-044).
+            result = result.filter {
+                !($0.appKind == .brew && $0.brewDepsFetched && !$0.installedOnRequest)
+            }
+        }
         if let folder = sourceFolderFilter {
             result = result.filter { $0.sourceFolder == folder }
         }
