@@ -125,10 +125,13 @@ func scanNpmPackage() {
 
     let ts = byName["typescript"]
     #expect(ts?.kind == .npm)
-    #expect(ts?.entryType == .symlink)
+    // S-053: grouped by package folder; the bin link is its executable.
+    #expect(ts?.entryType == .packageFolder)
+    #expect(ts?.path == fx.url("prefix/lib/node_modules/typescript").path)
+    #expect(ts?.executablePaths.count == 1 && ts?.executablePaths.first?.hasSuffix("prefix/bin/tsc") == true)
     #expect(ts?.version == "5.4.0")
     #expect(ts?.runtimeRequirement == "node >=18")
-    #expect(ts?.symlinkTarget == fx.url("prefix/lib/node_modules/typescript/bin/tsc").path)
+    #expect(ts?.symlinkTarget.isEmpty == true)
     let expectedSize = Int64(manifest.utf8.count + 5 + 7
         + #"{"name":"leftpad","version":"2.0.0","dependencies":{"deep":"1.0.0"}}"#.utf8.count)
     #expect(ts?.sizeBytes == expectedSize)
@@ -524,7 +527,57 @@ func bunClassification() {
     #expect(byName["cowsay"]?.version == "1.6.0")
     #expect(byName["cowsay"]?.license == "MIT")
     #expect(byName["cowsay"]?.repositoryURL == "https://github.com/eknuth/cowsay-js")
-    #expect(byName["cowsay"]?.executablePaths.isEmpty == true)
+    // S-053: grouped — the bin link is the row's executable.
+    #expect(byName["cowsay"]?.executablePaths.first?.hasSuffix(".bun/bin/cowsay") == true)
     #expect(byName["bun"]?.kind == .shell)
     #expect(byName["bun"]?.isCore == true)
+}
+
+@Test("npm and Bun bins group by package folder, never by name (S-053)")
+func npmBinGrouping() {
+    let fx = Fixture()
+    defer { fx.cleanup() }
+    for (prefix, version) in [("one", "1.2.3"), ("two", "9.9.9")] {
+        fx.write("\(prefix)/lib/node_modules/multi/package.json",
+                 "{\"name\":\"multi\",\"version\":\"\(version)\"}")
+        fx.write("\(prefix)/lib/node_modules/multi/bin/a", "a", executable: true)
+        fx.write("\(prefix)/lib/node_modules/multi/bin/b", "b", executable: true)
+        fx.link("\(prefix)/bin/a", to: fx.url("\(prefix)/lib/node_modules/multi/bin/a").path)
+        fx.link("\(prefix)/bin/b", to: fx.url("\(prefix)/lib/node_modules/multi/bin/b").path)
+    }
+    // Bun multi-bin package in the global install dir.
+    fx.write(".bun/install/global/node_modules/bunmulti/package.json",
+             #"{"name":"bunmulti","version":"3.0.0"}"#)
+    fx.write(".bun/install/global/node_modules/bunmulti/bin/x", "x", executable: true)
+    fx.write(".bun/install/global/node_modules/bunmulti/bin/y", "y", executable: true)
+    fx.link(".bun/bin/x", to: fx.url(".bun/install/global/node_modules/bunmulti/bin/x").path)
+    fx.link(".bun/bin/y", to: fx.url(".bun/install/global/node_modules/bunmulti/bin/y").path)
+    // Broken link: package folder gone, must stay an individual row.
+    fx.mkdir("dead/bin")
+    fx.link("dead/bin/dead", to: fx.url("gone/node_modules/deadpkg/bin/dead").path)
+
+    let result = FolderScanner(folders: [
+        ScanFolder(url: fx.url("one/bin")),
+        ScanFolder(url: fx.url("two/bin")),
+        ScanFolder(url: fx.url(".bun/bin")),
+        ScanFolder(url: fx.url("dead/bin")),
+    ]).scan()
+
+    let multi = result.apps.filter { $0.name == "multi" }
+    #expect(multi.count == 2)
+    let first = multi.first { $0.version == "1.2.3" }
+    #expect(first?.path.hasSuffix("one/lib/node_modules/multi") == true)
+    #expect(first?.entryType == .packageFolder)
+    #expect(first?.executablePaths.map { ($0 as NSString).lastPathComponent }.sorted() == ["a", "b"])
+    let second = multi.first { $0.version == "9.9.9" }
+    #expect(second?.path.hasSuffix("two/lib/node_modules/multi") == true)
+
+    let bunRows = result.apps.filter { $0.kind == .bun }
+    #expect(bunRows.count == 1)
+    #expect(bunRows.first?.name == "bunmulti")
+    #expect(bunRows.first?.executablePaths.map { ($0 as NSString).lastPathComponent }.sorted() == ["x", "y"])
+
+    let dead = result.apps.first { $0.name == "deadpkg" }
+    #expect(dead?.kind == .npm)
+    #expect(dead?.entryType == .symlink)
 }

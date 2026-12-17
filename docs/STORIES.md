@@ -1424,6 +1424,38 @@ UX:
 - Words: Kind/page "Bun"
 - Access: same labels/announcements as npm rows
 
+## M23 — Duplicates, safely
+
+### S-053 Group npm/Bun bin links by package folder; leave the rest alone
+As the user, a multi-bin npm package (`npm` + `npx`) is one row —
+one package, one update, one truthful removal plan listing every
+bin link — while the same package installed twice (fnm vs
+Homebrew) stays two rows, and Shell links sharing a target stay
+separate rows explained by Health → Shadowed Commands.
+Screens: all-light.png (one npm row per install)
+Depends: S-043 (brew grouping pattern), S-052
+Acceptance:
+- [unit] Two bin links into one existing package folder group into
+  one npm (and Bun) row at the folder path with both executables;
+  the same package name in two prefixes stays two rows; a broken
+  link whose folder is gone stays an ungrouped Symlink row.
+- [self] Stored per-bin npm rows collapse on launch into the
+  grouped row (star/selection/latest preserved); a grouped row's
+  removal plan lists the package folder plus every bin link.
+- [snap] All Apps shows one row per npm install; the detail pane
+  lists all of the package's executables.
+Status: done
+
+UX:
+- Flow: scan/launch -> grouped rows (collapse applied to stored
+  rows too) -> select -> executables listed -> Remove… confirms
+  with the full file list and one uninstall command
+- Surface: list rows (npm/Bun kinds); detail Installed Executables
+- States: broken npm links stay visible as broken (Health);
+  distinct installs never merge
+- Words: no new words
+- Access: grouped row reads name, Kind, version as before
+
 ## Later
 - S-040 Open-source release: final name and bundle ID, notarized DMG,
   README with screenshots. Preceded by a full `mac-design` audit pass

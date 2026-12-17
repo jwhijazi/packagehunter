@@ -1011,6 +1011,54 @@ final class AppModel {
             syncingSelection = false
             changed = true
         }
+        // Collapse legacy per-bin npm/Bun rows into one grouped row
+        // per package folder (S-053), mirroring the brew collapse
+        // above. Links whose folder is gone stay individual rows so
+        // broken-link health findings keep working.
+        let npmRows = all.filter { $0.appKind == .npm || $0.appKind == .bun }
+        let npmGrouped = Dictionary(grouping: npmRows) { row -> String? in
+            let probe = row.symlinkTarget.isEmpty ? row.path : row.symlinkTarget
+            guard let folder = ManagerCommands.packageFolder(forPath: probe),
+                  FileManager.default.fileExists(atPath: folder) else { return nil }
+            return folder
+        }
+        for (folderOpt, rows) in npmGrouped {
+            guard let folder = folderOpt else { continue }
+            if rows.count == 1, rows[0].path == folder, rows[0].entryKind == .packageFolder { continue }
+            let keeper = rows.first { $0.path == folder } ?? rows[0]
+            let anyTarget = rows.compactMap { $0.symlinkTarget.isEmpty ? nil : $0.symlinkTarget }.first ?? ""
+            var executables: [String] = []
+            for row in rows {
+                for path in (row.executablePaths.isEmpty ? [row.path] : row.executablePaths)
+                where path != folder && !executables.contains(path) {
+                    executables.append(path)
+                }
+            }
+            if keeper.summary.isEmpty, let kept = rows.first(where: { !$0.summary.isEmpty })?.summary { keeper.summary = kept }
+            if keeper.homepage.isEmpty, let kept = rows.first(where: { !$0.homepage.isEmpty })?.homepage { keeper.homepage = kept }
+            if keeper.license.isEmpty, let kept = rows.first(where: { !$0.license.isEmpty })?.license { keeper.license = kept }
+            if keeper.repositoryURL.isEmpty, let kept = rows.first(where: { !$0.repositoryURL.isEmpty })?.repositoryURL { keeper.repositoryURL = kept }
+            if keeper.latestVersion.isEmpty, let kept = rows.first(where: { !$0.latestVersion.isEmpty })?.latestVersion { keeper.latestVersion = kept }
+            if keeper.lastCheckedAt == nil, let kept = rows.first(where: { $0.lastCheckedAt != nil })?.lastCheckedAt { keeper.lastCheckedAt = kept }
+            keeper.isStarred = rows.contains { $0.isStarred }
+            keeper.path = folder
+            keeper.entryType = EntryType.packageFolder.rawValue
+            keeper.symlinkTarget = ""
+            keeper.setExecutablePaths(executables.sorted())
+            keeper.isCore = CoreClassifier.isCore(name: keeper.name, kind: keeper.appKind,
+                                                  sourceFolder: keeper.sourceFolder, symlinkTarget: anyTarget)
+            syncingSelection = true
+            for row in rows where row !== keeper {
+                if selectedUUIDs.contains(row.uuid) {
+                    selectedUUIDs.remove(row.uuid)
+                    selectedUUIDs.insert(keeper.uuid)
+                }
+                if selection == row.uuid { selection = keeper.uuid }
+                context.delete(row)
+            }
+            syncingSelection = false
+            changed = true
+        }
         if changed { try? context.save() }
     }
 

@@ -439,6 +439,36 @@ enum SelfTest {
                         && apps().first { $0.name == "bunpkg" } == nil)
             }
 
+            // Grouped npm rows: launch collapse + removal plan (S-053).
+            let multiDir = FileManager.default.temporaryDirectory
+                .appending(path: "ph-self/lib/node_modules/multiapp", directoryHint: .isDirectory)
+            try? FileManager.default.createDirectory(at: multiDir, withIntermediateDirectories: true)
+            for binName in ["ma", "mb"] {
+                model.insertScanned(ScannedApp(name: "multiapp", kind: .npm, path: "/tmp/ph-self/bin/\(binName)",
+                                                sourceFolder: "/tmp/ph-self/bin", entryType: .symlink,
+                                                symlinkTarget: multiDir.appending(path: "bin/\(binName)").path,
+                                                version: "1.0.0"))
+            }
+            if let maRow = apps().first(where: { $0.path == "/tmp/ph-self/bin/ma" }) {
+                maRow.latestVersion = "2.0.0"
+                try? context.save()
+            }
+            model.refreshCoreMarking()
+            let groupedMulti = apps().filter { $0.name == "multiapp" }
+            check("stored per-bin npm rows collapse into one grouped row on launch",
+                  groupedMulti.count == 1
+                    && groupedMulti.first?.path == multiDir.path
+                    && groupedMulti.first?.executablePaths == ["/tmp/ph-self/bin/ma", "/tmp/ph-self/bin/mb"]
+                    && groupedMulti.first?.latestVersion == "2.0.0")
+            if let groupedRow = groupedMulti.first {
+                check("grouped removal plan lists the folder and every bin link",
+                      model.removalPlan(for: groupedRow, among: apps())
+                        == ["/tmp/ph-self/bin/ma", "/tmp/ph-self/bin/mb", multiDir.path])
+                context.delete(groupedRow)
+                try? context.save()
+            }
+            try? FileManager.default.removeItem(at: FileManager.default.temporaryDirectory.appending(path: "ph-self/lib/node_modules/multiapp"))
+
             // Page counts and brew status (S-044).
             model.insertScanned(ScannedApp(name: "gh", kind: .brew, path: "/opt/homebrew/Cellar/gh/2.0",
                                             sourceFolder: "/opt/homebrew/bin", entryType: .packageFolder,

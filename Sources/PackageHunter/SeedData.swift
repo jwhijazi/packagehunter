@@ -31,8 +31,8 @@ enum SeedData {
                 repositoryURL: "https://github.com/microsoft/TypeScript"),
             ScannedApp(
                 name: "eslint", kind: .npm,
-                path: "\(fnm)/bin/eslint", sourceFolder: "\(fnm)/bin",
-                entryType: .symlink, symlinkTarget: "\(fnm)/lib/node_modules/npm/bin/npm-cli.js",
+                path: "\(fnm)/lib/node_modules/eslint", sourceFolder: "\(fnm)/bin",
+                entryType: .packageFolder,
                 version: "9.0.0", sizeBytes: 25_000_000,
                 dependencies: [
                     DependencyNode(name: "@eslint/eslintrc", version: "3.0.0", installed: true, children: [
@@ -41,7 +41,8 @@ enum SeedData {
                     ]),
                     DependencyNode(name: "espree", version: "10.0.0", installed: true),
                 ],
-                runtimeRequirement: "node ^18.18.0 || ^20.9.0 || >=21.1.0"),
+                runtimeRequirement: "node ^18.18.0 || ^20.9.0 || >=21.1.0",
+                executablePaths: ["\(fnm)/bin/eslint"]),
             ScannedApp(
                 name: "node", kind: .shell,
                 path: "\(fnm)/bin/node", sourceFolder: "\(fnm)/bin",

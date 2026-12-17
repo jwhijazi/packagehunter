@@ -597,6 +597,9 @@ extension AppModel {
             if let folder = ManagerCommands.packageFolder(forPath: probePath) {
                 files.append(folder)
             }
+            // Grouped rows list every bin link the uninstall removes
+            // (S-053); legacy single-link rows add their own path.
+            files.append(contentsOf: app.executablePaths)
             if app.entryKind == .symlink {
                 files.append(app.path)
             }

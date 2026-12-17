@@ -270,6 +270,11 @@ public struct FolderScanner: Sendable {
         // every link into one Cellar version is an executable that
         // formula provides, not a package of its own.
         var brewGroups: [String: ScannedApp] = [:]
+        // npm/Bun bin links group the same way, keyed by package
+        // folder — never by name, so two installs of one package in
+        // different prefixes stay two rows (S-053). A link whose
+        // folder is gone stays an individual (broken) row.
+        var npmGroups: [String: ScannedApp] = [:]
         for folder in folders {
             guard fileManager.fileExists(atPath: folder.url.path) else { continue }
             let entries: [URL]
@@ -301,15 +306,42 @@ public struct FolderScanner: Sendable {
                             sourceFolder: app.sourceFolder, symlinkTarget: app.symlinkTarget)
                         brewGroups[info.cellarPath] = group
                     }
-                    onProgress?(apps.count + brewGroups.count)
+                    onProgress?(apps.count + brewGroups.count + npmGroups.count)
+                    continue
+                }
+                if app.kind == .npm || app.kind == .bun,
+                   let pkg = Self.npmPackage(in: app.symlinkTarget.isEmpty ? app.path : app.symlinkTarget),
+                   fileManager.fileExists(atPath: pkg.folder.path) {
+                    let key = pkg.folder.path
+                    if var group = npmGroups[key] {
+                        if !group.executablePaths.contains(app.path) {
+                            group.executablePaths.append(app.path)
+                            npmGroups[key] = group
+                        }
+                    } else {
+                        var group = app
+                        group.path = key
+                        group.entryType = .packageFolder
+                        group.symlinkTarget = ""
+                        group.executablePaths = [app.path]
+                        group.isCore = CoreClassifier.isCore(
+                            name: app.name, kind: app.kind,
+                            sourceFolder: app.sourceFolder, symlinkTarget: app.symlinkTarget)
+                        npmGroups[key] = group
+                    }
+                    onProgress?(apps.count + brewGroups.count + npmGroups.count)
                     continue
                 }
                 guard seenPaths.insert(app.path).inserted else { continue }
                 apps.append(app)
-                onProgress?(apps.count + brewGroups.count)
+                onProgress?(apps.count + brewGroups.count + npmGroups.count)
             }
         }
         for group in brewGroups.values.sorted(by: { $0.name < $1.name })
+        where seenPaths.insert(group.path).inserted {
+            apps.append(group)
+        }
+        for group in npmGroups.values.sorted(by: { $0.name < $1.name })
         where seenPaths.insert(group.path).inserted {
             apps.append(group)
         }
