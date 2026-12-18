@@ -81,6 +81,26 @@ extension AppModel {
         }
     }
 
+    /// The Core callout text (S-054): removal is always disabled;
+    /// managed kinds name the manager their Update button runs
+    /// through, unmanaged kinds point at their own installer.
+    /// Nil for non-Core rows.
+    func coreMessage(for app: DiscoveredApp) -> String? {
+        guard app.isCore else { return nil }
+        switch app.appKind {
+        case .npm:
+            return "Core app — removal is disabled. Updates run through npm."
+        case .bun:
+            return "Core app — removal is disabled. Updates run through Bun."
+        case .brew:
+            return "Core app — removal is disabled. Updates run through Homebrew."
+        case .swiftPackage:
+            return "Core app — removal is disabled. Updates run through git."
+        case .shell, .swift, .app:
+            return "Core app — PackageHunter won't remove or update it. Update it with its own installer."
+        }
+    }
+
     /// The exact update command string for a row, for confirmations
     /// and logs, or nil when its manager cannot be found (S-047).
     func updateCommandDisplay(for app: DiscoveredApp, managerPath: String? = nil) -> String? {

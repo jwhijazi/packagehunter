@@ -135,3 +135,35 @@ Symptom, cause, fix — and the rule to carry forward.
   with the code, retest the last known-good build before bisecting
   features; prefer real HID clicks and user confirmation over AXPress
   on SwiftUI list rows.
+
+## Core banner contradicted the working Update button (2026-12-18, S-054)
+
+- Symptom: a Core package showed a prominent "Update to …" button
+  over a caption saying "Update it with its own manager".
+- Cause: the caption predated the update slot; `canUpdate` never
+  excluded Core (by design — Core may be updated, never removed),
+  so the words and the button disagreed.
+- Fix: `coreMessage` in the header card — "removal is disabled.
+  Updates run through <manager>" for managed kinds, installer
+  wording for unmanaged — and the header slot now derives from
+  `canUpdate`, so a pinned outdated brew formula can never show
+  a dead button.
+- Rule: when a button exists, copy must describe that button;
+  never let a banner forbid what the primary action does.
+
+## Summaries showed literal `**` Markdown (2026-12-18, S-055)
+
+- Symptom: descriptions containing `**bold**` rendered with the
+  asterisks visible, and long summaries pushed the action bar
+  down the card.
+- Cause: the README cleaner stripped HTML, links, and leading
+  markers only; npm manifest and brew `desc` were stored raw,
+  and stored rows survive rescans, so ingestion fixes alone
+  never reach existing installs.
+- Fix: `SummaryExtractor.plainText` at every ingestion point,
+  a launch cleanup in `refreshCoreMarking`, plain text in list
+  and accessibility captions, and a 3-line clamp with Show more
+  in the detail pane.
+- Rule: clean text at the source and once in the store — a
+  render-only fix leaves every other surface (list, VoiceOver,
+  CLI) showing the raw input.

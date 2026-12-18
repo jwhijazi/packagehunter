@@ -40,7 +40,7 @@ func npmSummaries() {
     let fx = Fixture()
     defer { fx.cleanup() }
     fx.write("prefix/lib/node_modules/withdesc/package.json",
-             #"{"name":"withdesc","version":"1.0.0","description":"Does useful things."}"#)
+             #"{"name":"withdesc","version":"1.0.0","description":"Does **useful** `things`."}"#)
     fx.write("prefix/lib/node_modules/withdesc/bin/withdesc", "x", executable: true)
     fx.write("prefix/lib/node_modules/withreadme/package.json",
              #"{"name":"withreadme","version":"2.0.0"}"#)
@@ -125,6 +125,9 @@ func swiftRemoteHomepage() throws {
 func brewInfoParsing() {
     let json = #"{"formulae":[{"name":"openssl@4","desc":"Cryptography and SSL/TLS Toolkit","homepage":"https://example.com"}]}"#
     #expect(ManagerCommands.parseBrewInfoDescription(Data(json.utf8)) == "Cryptography and SSL/TLS Toolkit")
+    // Brew descriptions with inline Markdown render as plain text (S-055).
+    let markdownDesc = #"{"formulae":[{"name":"x","desc":"A **fast** `tool`"}]}"#
+    #expect(ManagerCommands.parseBrewInfoDescription(Data(markdownDesc.utf8)) == "A fast tool")
     #expect(ManagerCommands.parseBrewInfo(Data(json.utf8)).homepage == "https://example.com")
     #expect(ManagerCommands.parseBrewInfoDescription(Data(#"{"formulae":[{"name":"x"}]}"#.utf8)) == nil)
     #expect(ManagerCommands.brewInfoCommand(brew: "/opt/homebrew/bin/brew", formula: "hello").arguments
@@ -161,4 +164,18 @@ func npmLicenseRepository() {
     fx.write("pkg2/package.json", #"{"name":"demo2","version":"1.0.0","license":{"type":"Apache-2.0"},"repository":"git@github.com:acme/demo2.git"}"#)
     #expect(FolderScanner.npmLicense(packageFolder: fx.url("pkg2")) == "Apache-2.0")
     #expect(FolderScanner.npmRepository(packageFolder: fx.url("pkg2")) == "https://github.com/acme/demo2")
+}
+
+@Test("Plain-text summaries strip inline Markdown, keep literal text (S-055)")
+func plainTextSummaries() {
+    #expect(SummaryExtractor.plainText("**Bold** and *italic* and `code` and __strong__ and _em_ and ~~gone~~.")
+        == "Bold and italic and code and strong and em and gone.")
+    #expect(SummaryExtractor.plainText("See [the docs](https://example.com/docs) for <strong>details</strong>.")
+        == "See the docs for details.")
+    #expect(SummaryExtractor.plainText("***Both*** markers unwrap.") == "Both markers unwrap.")
+    #expect(SummaryExtractor.plainText("The snake_case_name and a lone * star stay.")
+        == "The snake_case_name and a lone * star stay.")
+    #expect(SummaryExtractor.plainText("**unclosed stays") == "**unclosed stays")
+    #expect(SummaryExtractor.firstMeaningfulParagraph(in: "# T\n\nA **fast** parser for `things`.\n")
+        == "A fast parser for things.")
 }

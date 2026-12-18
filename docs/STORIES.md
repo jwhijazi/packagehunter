@@ -1456,6 +1456,71 @@ UX:
 - Words: no new words
 - Access: grouped row reads name, Kind, version as before
 
+## M24 — Truthful detail pane
+
+### S-054 Core callout says what is actually blocked
+As the user, on a Core package I see one prominent callout at the
+top of the detail card saying removal is disabled — and, for
+managed kinds, that updates run through the Update button's
+manager — instead of a footnote under the fields contradicting
+the working Update button above it. A pinned, outdated brew
+formula never shows a dead Update button.
+Screens: brew-light.png (APP_CORE_DETAIL=1: Core git, outdated)
+Depends: S-044 (Core marking), S-049 (update slot), S-047 (pin)
+Acceptance:
+- [self] `coreMessage` names the manager for npm/Bun/Homebrew/git
+  Core rows ("removal is disabled. Updates run through …") and
+  the installer for unmanaged Core rows; Core rows keep Update
+  and never gain Remove.
+- [self] A pinned, outdated brew row resolves to no update
+  action in the header slot (never a button that no-ops).
+- [snap] The Core callout sits in the header card above the
+  action bar; the outdated Core brew detail shows the callout
+  and the working "Update to …" button together, light and dark.
+Status: done
+
+UX:
+- Flow: select Core package -> callout under the title explains
+  the block before the action bar -> Update (managed) confirms
+  with the exact manager command as before
+- Surface: detail header card; the fields section loses its
+  caption row
+- States: unmanaged Core (Shell/App) has no update promise;
+  pinned brew shows no dead primary action
+- Words: "Core app — removal is disabled. Updates run through
+  npm." (manager named per kind)
+- Access: callout is one combined accessibility element
+
+### S-055 Summaries are plain text, clamped with Show more
+As the user, a package summary never shows literal `**` markdown
+markers — in the detail pane, list rows, VoiceOver, or the CLI —
+and a long summary in the detail pane clamps to about 3 lines
+with a Show more toggle instead of pushing the actions down.
+Screens: all-light.png (long seeded eslint summary, clamped)
+Depends: S-041 (summaries), S-046 (detail fields)
+Acceptance:
+- [unit] Inline markdown (`**…**`, `__…__`, `*…*`, `_…_`, `` `…` ``,
+  `~~…~~`, links, HTML tags) strips to its text at every
+  ingestion point (README, npm manifest, brew desc); unpaired
+  markers and identifier underscores survive.
+- [self] A stored summary containing `**` is cleaned on launch
+  (refreshCoreMarking), so list/detail/accessibility never show
+  markers even for rows stored before this change.
+- [snap] The detail pane clamps a long summary to 3 lines with
+  "Show more"; short summaries show no toggle; list rows stay
+  one-line plain text.
+Status: done
+
+UX:
+- Flow: select package -> summary (plain text, max 3 lines) ->
+  Show more expands in place, resets on selection change
+- Surface: detail header summary; list caption unchanged
+- States: toggle only when the text can actually truncate;
+  loading state unchanged
+- Words: "Show more" / "Show less"
+- Access: toggle is a real button with its own label; VoiceOver
+  reads the plain summary
+
 ## Later
 - S-040 Open-source release: final name and bundle ID, notarized DMG,
   README with screenshots. Preceded by a full `mac-design` audit pass

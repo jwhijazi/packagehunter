@@ -25,10 +25,14 @@ enum UpdateState: Equatable {
            model.checkingUpdateUUID == nil || model.checkingUpdateUUID == app.uuid {
             return .checking
         }
-        if app.isOutdated {
+        // Only promise an update the app can actually run (S-054):
+        // a pinned brew formula is outdated but must never show a
+        // button that no-ops behind the canUpdate guard.
+        if app.isOutdated && model.canUpdate(app) {
             return .updateAvailable(latest: app.latestVersion)
         }
-        if (app.appKind == .npm || app.appKind == .bun || app.appKind == .brew), let checkedAt = app.lastCheckedAt {
+        if !app.isOutdated,
+           (app.appKind == .npm || app.appKind == .bun || app.appKind == .brew), let checkedAt = app.lastCheckedAt {
             return .upToDate(checkedAt: checkedAt)
         }
         return .unknown
@@ -166,6 +170,8 @@ struct AppDetail: View {
     @State private var technicalExpanded = false
     /// The operation log starts collapsed (S-047).
     @State private var operationLogExpanded = false
+    /// The summary clamps to 3 lines until expanded (S-055).
+    @State private var summaryExpanded = false
 
     private static let relativeFormatter: RelativeDateTimeFormatter = {
         let formatter = RelativeDateTimeFormatter()
@@ -181,6 +187,10 @@ struct AppDetail: View {
             batchDetail(selectedApps)
         } else if let app = apps.first(where: { $0.uuid == model.selection }) {
             let dependents = model.usedBy(app, among: apps)
+            // Stored summaries are cleaned on launch (S-055); this
+            // keeps the detail pane plain even for a row inserted
+            // by any path that missed ingestion cleaning.
+            let displaySummary = SummaryExtractor.plainText(app.summary)
             Form {
                 // Header: the name big, its summary right under it,
                 // and the favorite star where your hand expects it.
@@ -199,15 +209,41 @@ struct AppDetail: View {
                             .help(app.isStarred ? "Remove from Favorites" : "Add to Favorites")
                             .accessibilityLabel(app.isStarred ? "Remove from Favorites" : "Add to Favorites")
                         }
+                        // Core safety callout (S-054): at the top of
+                        // the card, above the actions it explains.
+                        if let coreMessage = model.coreMessage(for: app) {
+                            Label(coreMessage, systemImage: "shield")
+                                .font(.callout)
+                                .foregroundStyle(Palette.accentText)
+                                .padding(Space.sm)
+                                .background(Palette.accent.opacity(0.12),
+                                            in: RoundedRectangle(cornerRadius: Radius.md, style: .continuous))
+                                .accessibilityElement(children: .combine)
+                                .accessibilityLabel(coreMessage)
+                        }
                         if model.summaryLoadingUUID == app.uuid {
                             HStack(spacing: Space.sm) {
                                 ProgressView().controlSize(.small)
                                 Text("Loading summary…")
                                     .foregroundStyle(.secondary)
                             }
-                        } else if !app.summary.isEmpty {
-                            Text(app.summary)
-                                .textSelection(.enabled)
+                        } else if !displaySummary.isEmpty {
+                            VStack(alignment: .leading, spacing: Space.xs) {
+                                Text(displaySummary)
+                                    .lineLimit(summaryExpanded ? nil : 3)
+                                    .textSelection(.enabled)
+                                // Only offer the toggle when the text
+                                // can actually truncate (S-055).
+                                if displaySummary.count > 180 {
+                                    Button(summaryExpanded ? "Show less" : "Show more") {
+                                        summaryExpanded.toggle()
+                                    }
+                                    .buttonStyle(.borderless)
+                                    .font(.caption)
+                                    .foregroundStyle(Palette.accentText)
+                                    .accessibilityLabel(summaryExpanded ? "Show less" : "Show more")
+                                }
+                            }
                         }
                         actionBar(app)
                         pinningPreparingRow(app)
@@ -223,11 +259,6 @@ struct AppDetail: View {
                 // Useful fields first (S-046): version/checked, links,
                 // license, tap, install info, size, badges.
                 Section {
-                    if app.isCore {
-                        Label("Core app — PackageHunter won't remove it. Update it with its own manager.", systemImage: "shield")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                    }
                     LabeledContent("Version") {
                         Text(app.version).textSelection(.enabled)
                     }
@@ -410,6 +441,7 @@ struct AppDetail: View {
             .task(id: app.uuid) {
                 technicalExpanded = false
                 operationLogExpanded = false
+                summaryExpanded = false
                 copiedField = nil
                 model.requestBrewSummary(app)
             }

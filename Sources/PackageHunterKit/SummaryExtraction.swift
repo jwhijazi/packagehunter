@@ -39,7 +39,7 @@ public enum SummaryExtractor {
             let comment = line.dropFirst().trimmingCharacters(in: .whitespaces)
             if !comment.isEmpty { lines.append(comment) }
         }
-        return capped(lines.joined(separator: " "))
+        return capped(plainText(lines.joined(separator: " ")))
     }
 
     /// The first http(s) URL in a text, trailing prose punctuation
@@ -69,26 +69,76 @@ public enum SummaryExtractor {
         return false
     }
 
+    /// A summary reduced to plain text (S-055): HTML tags and
+    /// Markdown links keep their text, paired inline markers
+    /// (`**…**`, `*…*`, `` `…` ``, …) lose their markers, and
+    /// whitespace collapses to single spaces. Unpaired markers
+    /// and underscores inside words (`snake_case`) survive, so
+    /// literal text is never mangled. Applied at every ingestion
+    /// point (README, npm manifest, brew desc) and to stored
+    /// rows on launch, so no surface — detail, list, VoiceOver,
+    /// CLI — ever shows raw Markdown.
+    public static func plainText(_ text: String) -> String {
+        collapseWhitespace(strippingInlineMarkdown(strippingMarkdownLinks(strippingHTMLTags(text))))
+    }
+
+    private static func strippingHTMLTags(_ text: String) -> String {
+        var result = text
+        while let open = result.firstIndex(of: "<"), let close = result[open...].firstIndex(of: ">") {
+            result.replaceSubrange(open...close, with: " ")
+        }
+        return result
+    }
+
+    private static func strippingMarkdownLinks(_ text: String) -> String {
+        var result = text
+        while let bracket = result.range(of: "]("),
+              let textStart = result[..<bracket.lowerBound].lastIndex(of: "[") {
+            guard let close = result[bracket.lowerBound...].firstIndex(of: ")") else { break }
+            let label = String(result[result.index(after: textStart)..<bracket.lowerBound])
+            result.replaceSubrange(textStart...close, with: label)
+        }
+        return result
+    }
+
+    private static func strippingInlineMarkdown(_ text: String) -> String {
+        // Paired markers only, longest first, repeated so nested
+        // markers (`***both***`) unwrap fully. Single `_` requires
+        // non-word boundaries so `snake_case_name` keeps its
+        // underscores.
+        let patterns = [
+            "\\*\\*\\s*([^*]+?)\\s*\\*\\*",
+            "__([^_]+?)__",
+            "~~([^~]+?)~~",
+            "`([^`]+?)`",
+            "\\*\\s*([^*]+?)\\s*\\*",
+            "(?<![A-Za-z0-9])_([^_\\s][^_]*?)_(?![A-Za-z0-9])",
+        ]
+        var result = text
+        for pattern in patterns {
+            var previous: String
+            repeat {
+                previous = result
+                result = result.replacingOccurrences(of: pattern, with: "$1", options: .regularExpression)
+            } while result != previous
+        }
+        return result
+    }
+
+    private static func collapseWhitespace(_ text: String) -> String {
+        // Tags became spaces above; pull punctuation back to the
+        // word it belongs to (`details </strong>.` -> `details.`).
+        text.replacingOccurrences(of: "\\s+", with: " ", options: .regularExpression)
+            .replacingOccurrences(of: " ([.,;:!?])", with: "$1", options: .regularExpression)
+            .trimmingCharacters(in: .whitespaces)
+    }
+
     private static func clean(_ line: String) -> String {
-        var text = line
-        // Strip HTML tags, keeping their inner text.
-        while let open = text.firstIndex(of: "<"), let close = text[open...].firstIndex(of: ">") {
-            text.replaceSubrange(open...close, with: " ")
-        }
-        // [text](url) -> text
-        while let bracket = text.range(of: "]("),
-              let textStart = text[..<bracket.lowerBound].lastIndex(of: "[") {
-            guard let close = text[bracket.lowerBound...].firstIndex(of: ")") else { break }
-            let label = String(text[text.index(after: textStart)..<bracket.lowerBound])
-            text.replaceSubrange(textStart...close, with: label)
-        }
-        var cleaned = text.trimmingCharacters(in: .whitespaces)
+        var cleaned = plainText(line)
         while let first = cleaned.first, "#>*-` ".contains(first) {
             cleaned.removeFirst()
         }
-        return cleaned
-            .replacingOccurrences(of: "\\s+", with: " ", options: .regularExpression)
-            .trimmingCharacters(in: .whitespaces)
+        return cleaned.trimmingCharacters(in: .whitespaces)
     }
 
     private static func capped(_ text: String) -> String {

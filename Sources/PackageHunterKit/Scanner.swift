@@ -688,7 +688,7 @@ public struct FolderScanner: Sendable {
                     sizeBytes = folderSize(npmPackage.folder)
                     if let manifest = readManifest(npmPackage.folder) {
                         if let v = manifest.version, !v.isEmpty { version = v }
-                        if let d = manifest.description, !d.isEmpty { summary = d }
+                        if let d = manifest.description, !d.isEmpty { summary = SummaryExtractor.plainText(d) }
                         dependencies = dependencyTree(of: npmPackage.folder, manifest: manifest,
                                                       ancestors: [npmPackage.folder.standardizedFileURL], depth: 0)
                         runtimeRequirement = enginesRequirement(manifest)
@@ -944,7 +944,7 @@ public struct FolderScanner: Sendable {
               let object = try? JSONSerialization.jsonObject(with: data),
               let dictionary = object as? [String: Any],
               let description = dictionary["description"] as? String else { return "" }
-        return description.trimmingCharacters(in: .whitespacesAndNewlines)
+        return SummaryExtractor.plainText(description)
     }
 
     struct Manifest: Decodable {

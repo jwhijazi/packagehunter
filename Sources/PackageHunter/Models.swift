@@ -970,6 +970,16 @@ final class AppModel {
                 app.isCore = core
                 changed = true
             }
+            // Stored summaries from before plain-text cleaning
+            // (S-055) lose any raw Markdown markers on launch, so
+            // every surface shows plain text without a rescan.
+            if !app.summary.isEmpty {
+                let cleaned = SummaryExtractor.plainText(app.summary)
+                if cleaned != app.summary {
+                    app.summary = cleaned
+                    changed = true
+                }
+            }
         }
         // Collapse legacy one-row-per-binary brew rows (S-043): the
         // keeper takes the formula's name and Cellar path, every old

@@ -155,7 +155,7 @@ public enum ManagerCommands {
             packages.append(BrewInstalledPackage(
                 name: name, isCask: false,
                 version: (chosen?["version"] as? String) ?? linked ?? stable ?? "—",
-                summary: (formula["desc"] as? String) ?? "",
+                summary: SummaryExtractor.plainText((formula["desc"] as? String) ?? ""),
                 homepage: (formula["homepage"] as? String) ?? "",
                 dependencies: chosen.map(runtimeDependencies(of:)) ?? [],
                 cellarPath: cellarPath,
@@ -199,7 +199,7 @@ public enum ManagerCommands {
             packages.append(BrewInstalledPackage(
                 name: token, isCask: true,
                 version: (cask["installed"] as? String) ?? (cask["version"] as? String) ?? "—",
-                summary: (cask["desc"] as? String) ?? "",
+                summary: SummaryExtractor.plainText((cask["desc"] as? String) ?? ""),
                 homepage: (cask["homepage"] as? String) ?? "",
                 artifactPaths: artifactPaths, executablePaths: executablePaths,
                 outdated: outdated,
@@ -264,7 +264,7 @@ public enum ManagerCommands {
         }
         guard let document = try? JSONDecoder().decode(Document.self, from: data),
               let first = (document.formulae.first ?? document.casks.first) else { return BrewInfoParsed() }
-        let trimmedDesc = first.desc?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let trimmedDesc = first.desc.map(SummaryExtractor.plainText)
         let deps = (first.installed?.first?.runtimeDependencies ?? []).map { dep in
             let raw = dep.full_name ?? ""
             let name = raw.split(separator: "/").last.map(String.init) ?? raw

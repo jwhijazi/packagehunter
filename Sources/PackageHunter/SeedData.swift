@@ -135,7 +135,9 @@ enum SeedData {
         if let eslint = inserted.first(where: { $0.name == "eslint" }) {
             eslint.latestVersion = "9.16.0"
             eslint.lastCheckedAt = .now
-            eslint.summary = "The pluggable linting utility for JavaScript and JSX"
+            // Long on purpose (S-055): snapshots show the 3-line
+            // clamp with its Show more toggle in the detail pane.
+            eslint.summary = "The pluggable linting utility for JavaScript and JSX. ESLint analyzes your code to find problems, reports them with locations and suggested fixes, and can automatically fix many of the issues it finds. It is fully configurable through comments, configuration files, and custom rules you write yourself."
             eslint.homepage = "https://github.com/eslint/eslint"
             eslint.repositoryURL = "https://github.com/eslint/eslint"
             eslint.license = "MIT"
@@ -157,6 +159,9 @@ enum SeedData {
         if let git = inserted.first(where: { $0.name == "git" && $0.appKind == .brew }) {
             git.installedOnRequest = false
             git.latestVersion = "2.49.0"
+            // Core and outdated (S-054): its snapshot shows the
+            // callout above a working Update button.
+            git.isCore = true
         }
         try? context.save()
         // Seeded custom folders for the Settings snapshot. The store
@@ -209,6 +214,11 @@ enum SeedData {
         if ProcessInfo.processInfo.environment["APP_UPDATE_CONFIRM"] == "brew" {
             model.selection = inserted.first { $0.name == "git" }?.uuid
             model.updateConfirmationUUID = model.selection
+        }
+        // Snapshot-only Core detail (S-054): the outdated Core brew
+        // row, callout above its working Update button.
+        if ProcessInfo.processInfo.environment["APP_CORE_DETAIL"] == "1" {
+            model.selection = inserted.first { $0.name == "git" && $0.appKind == .brew }?.uuid
         }
     }
 }

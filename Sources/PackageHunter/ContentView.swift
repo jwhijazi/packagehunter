@@ -830,7 +830,7 @@ struct AppRow: View {
                         .layoutPriority(1)
                 }
                 if !app.summary.isEmpty {
-                    Text(app.summary)
+                    Text(SummaryExtractor.plainText(app.summary))
                         .lineLimit(1)
                 }
                 if showPinned {
@@ -872,7 +872,7 @@ struct AppRow: View {
         }
         if app.isCore { parts.append("Core app") }
         if app.isPinned { parts.append("pinned") }
-        if !app.summary.isEmpty { parts.append(app.summary) }
+        if !app.summary.isEmpty { parts.append(SummaryExtractor.plainText(app.summary)) }
         return parts.joined(separator: ", ")
     }
 }

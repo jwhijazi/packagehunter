@@ -281,7 +281,24 @@ enum SelfTest {
                   apps().first { $0.name == "beta" }.map { model.canRemove($0) } == true)
             check("core apps have no removal plan",
                   markedBrew.map { model.removalPlan(for: $0).isEmpty } == true)
+            check("unmanaged core callout blocks remove and update (S-054)",
+                  markedBrew.flatMap { model.coreMessage(for: $0) }
+                    == "Core app — PackageHunter won't remove or update it. Update it with its own installer.")
             if let markedBrew { context.delete(markedBrew); try? context.save() }
+
+            // A summary stored before plain-text cleaning loses its
+            // Markdown markers on launch (S-055).
+            model.insertScanned(ScannedApp(name: "mdpkg", kind: .npm, path: "/tmp/ph-self/bin/mdpkg",
+                                            sourceFolder: "/tmp/ph-self/bin", entryType: .symlink,
+                                            symlinkTarget: "/tmp/ph-self/lib/node_modules/mdpkg/bin/mdpkg",
+                                            version: "1.0.0",
+                                            summary: "**Shiny** plain `summary` here."))
+            model.refreshCoreMarking()
+            check("stored summaries are stripped of Markdown on launch",
+                  apps().first { $0.name == "mdpkg" }?.summary == "Shiny plain summary here.")
+            if let mdRow = apps().first(where: { $0.name == "mdpkg" }) {
+                context.delete(mdRow); try? context.save()
+            }
 
             // Pre-S-043 rows: one per binary, same formula. Refresh
             // collapses them into one formula row (S-043).
@@ -397,6 +414,14 @@ enum SelfTest {
                   model.updatableSelectedApps(among: apps()).map(\.name) == ["batch-a", "batch-b", "batchcore"]
                     && model.removableSelectedApps(among: apps()).map(\.name)
                         == ["batch-a", "batch-b", "batchpin"])
+            check("managed core callout names its manager (S-054)",
+                  batchApps.first { $0.name == "batchcore" }.flatMap { model.coreMessage(for: $0) }
+                    == "Core app — removal is disabled. Updates run through npm.")
+            if let pinnedRow = batchApps.first(where: { $0.name == "batchpin" }) {
+                check("a pinned outdated brew row shows no dead header update (S-054)",
+                      UpdateState.resolve(app: pinnedRow, model: model) == .unknown
+                        && !PackageAction.update.isAvailable(for: pinnedRow, model: model))
+            }
             let batchRemoveBox = CommandBox()
             let batchPending = ["batch-a", "batch-b"].compactMap { batchName in
                 apps().first { $0.name == batchName }
