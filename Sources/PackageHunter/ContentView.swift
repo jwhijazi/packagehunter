@@ -455,68 +455,98 @@ struct AppList: View {
             }
     }
 
+    /// The list's own controls (S-059): they act on the list, so
+    /// they live at the top of the list pane with full labels —
+    /// keeping the window toolbar to maintenance actions only.
+    @ViewBuilder
+    private var listControls: some View {
+        if page != .health {
+            HStack(spacing: Space.sm) {
+                viewModeButton
+                filterMenu
+                sortMenu
+                Spacer(minLength: Space.xs)
+            }
+            .padding(.horizontal, Space.md)
+            .padding(.vertical, Space.xs)
+            .overlay(alignment: .bottom) { Divider() }
+        }
+    }
+
+    @ViewBuilder
+    private var viewModeButton: some View {
+        Button { model.toggleListViewMode() } label: {
+            Image(systemName: model.listViewMode == .list ? "tablecells" : "list.bullet")
+        }
+        .buttonStyle(.bordered)
+        .controlSize(.small)
+        .disabled(page == .health || page == .storage)
+        .help(page == .health || page == .storage ? "This page always shows as a list"
+              : (model.listViewMode == .list ? "Show as Table" : "Show as List"))
+        .accessibilityLabel(model.listViewMode == .list ? "Show as Table" : "Show as List")
+    }
+
+    @ViewBuilder
+    private var filterMenu: some View {
+        Menu {
+            Toggle("Outdated Only", isOn: Binding(get: { model.filterOutdatedOnly }, set: { model.filterOutdatedOnly = $0 }))
+            Toggle("Hide Dependencies", isOn: Binding(get: { model.filterHideDependencies }, set: { model.filterHideDependencies = $0 }))
+            Divider()
+            ForEach(ListGrouping.allCases) { grouping in
+                Button { model.listGrouping = grouping } label: {
+                    HStack {
+                        Text("Group by \(grouping.title)")
+                        if model.listGrouping == grouping {
+                            Spacer()
+                            Image(systemName: "checkmark")
+                        }
+                    }
+                }
+            }
+            if model.hasActiveFilters {
+                Divider()
+                Button("Clear Filters") { model.clearFilters() }
+            }
+        } label: {
+            Label(model.hasActiveFilters ? "Filter · \(model.activeFilterCount)" : "Filter",
+                  systemImage: model.hasActiveFilters
+                      ? "line.3.horizontal.decrease.circle.fill"
+                      : "line.3.horizontal.decrease.circle")
+                .labelStyle(.titleAndIcon)
+        }
+        .buttonStyle(.bordered)
+        .controlSize(.small)
+        .help("Filter and group apps")
+        .accessibilityLabel("Filter and group apps\(model.hasActiveFilters ? ", \(model.activeFilterCount) active" : "")")
+        .disabled(page == .health)
+    }
+
+    @ViewBuilder
+    private var sortMenu: some View {
+        Menu {
+            ForEach(SortOrder.allCases) { order in
+                Button { model.sortOrder = order } label: {
+                    HStack {
+                        Text(order.label)
+                        if model.sortOrder == order {
+                            Spacer()
+                            Image(systemName: "checkmark")
+                        }
+                    }
+                }
+            }
+        } label: {
+            Label("Sort: \(model.sortOrder.label)", systemImage: "arrow.up.arrow.down")
+                .labelStyle(.titleAndIcon)
+        }
+        .buttonStyle(.bordered)
+        .controlSize(.small)
+        .help("Sort apps (currently by \(model.sortOrder.label.lowercased()))")
+        .accessibilityLabel("Sort apps")
+    }
+
     @ToolbarContentBuilder
     private var listToolbar: some ToolbarContent {
-            ToolbarItem {
-                Button { model.toggleListViewMode() } label: {
-                    Image(systemName: model.listViewMode == .list ? "tablecells" : "list.bullet")
-                }
-                .disabled(page == .health || page == .storage)
-                .help(page == .health || page == .storage ? "This page always shows as a list"
-                      : (model.listViewMode == .list ? "Show as Table" : "Show as List"))
-                .accessibilityLabel(model.listViewMode == .list ? "Show as Table" : "Show as List")
-            }
-            ToolbarItem {
-                Menu {
-                    Toggle("Outdated Only", isOn: Binding(get: { model.filterOutdatedOnly }, set: { model.filterOutdatedOnly = $0 }))
-                    Toggle("Hide Dependencies", isOn: Binding(get: { model.filterHideDependencies }, set: { model.filterHideDependencies = $0 }))
-                    Divider()
-                    ForEach(ListGrouping.allCases) { grouping in
-                        Button { model.listGrouping = grouping } label: {
-                            HStack {
-                                Text("Group by \(grouping.title)")
-                                if model.listGrouping == grouping {
-                                    Spacer()
-                                    Image(systemName: "checkmark")
-                                }
-                            }
-                        }
-                    }
-                    if model.hasActiveFilters {
-                        Divider()
-                        Button("Clear Filters") { model.clearFilters() }
-                    }
-                } label: {
-                    Label(model.hasActiveFilters ? "Filter · \(model.activeFilterCount)" : "Filter",
-                          systemImage: model.hasActiveFilters
-                              ? "line.3.horizontal.decrease.circle.fill"
-                              : "line.3.horizontal.decrease.circle")
-                        .labelStyle(.titleAndIcon)
-                }
-                .help("Filter and group apps")
-                .accessibilityLabel("Filter and group apps\(model.hasActiveFilters ? ", \(model.activeFilterCount) active" : "")")
-                .disabled(page == .health)
-            }
-            ToolbarItem {
-                Menu {
-                    ForEach(SortOrder.allCases) { order in
-                        Button { model.sortOrder = order } label: {
-                            HStack {
-                                Text(order.label)
-                                if model.sortOrder == order {
-                                    Spacer()
-                                    Image(systemName: "checkmark")
-                                }
-                            }
-                        }
-                    }
-                } label: {
-                    Label("Sort: \(model.sortOrder.label)", systemImage: "arrow.up.arrow.down")
-                        .labelStyle(.titleAndIcon)
-                }
-                .help("Sort apps (currently by \(model.sortOrder.label.lowercased()))")
-                .accessibilityLabel("Sort apps")
-            }
             ToolbarItem {
                 Button { model.checkForUpdates() } label: {
                     Label("Check for Updates", systemImage: "arrow.down.circle")
@@ -532,6 +562,7 @@ struct AppList: View {
                           systemImage: "arrow.down.circle.fill")
                         .labelStyle(.titleAndIcon)
                 }
+                .buttonStyle(.borderedProminent)
                 .help(pending.isEmpty ? "No updates available — press Check for Updates first" : "Update \(pending.count) package\(pending.count == 1 ? "" : "s")")
                 .accessibilityLabel(pending.isEmpty ? "Update All" : "Update All, \(pending.count) pending")
                 .disabled(pending.isEmpty || model.updatingUUID != nil || model.isCheckingUpdates || model.isBatchRemoving)
@@ -539,7 +570,7 @@ struct AppList: View {
             ToolbarItem {
                 Button { model.scanNow() } label: {
                     Label("Refresh List", systemImage: "arrow.clockwise")
-                        .labelStyle(.titleAndIcon)
+                        .labelStyle(.iconOnly)
                 }
                 .help("Rescan the known folders and rebuild the list (⌘R)")
                 .accessibilityLabel("Refresh List")
@@ -655,6 +686,9 @@ Group {
             }
             }
             }
+        }
+        .safeAreaInset(edge: .top, spacing: 0) {
+            listControls
         }
     }
     private func syncTableSort() {

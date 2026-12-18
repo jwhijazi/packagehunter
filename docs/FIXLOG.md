@@ -167,3 +167,18 @@ Symptom, cause, fix — and the rule to carry forward.
 - Rule: clean text at the source and once in the store — a
   render-only fix leaves every other surface (list, VoiceOver,
   CLI) showing the raw input.
+
+## Narrow panes wrapped badges and links mid-word (2026-12-18, S-059)
+
+- Symptom: at minimum window width, title badges (S-056) broke
+  text inside their capsules and the link buttons (S-057)
+  wrapped mid-word; the Requires Node verdict split its version
+  number across lines.
+- Cause: plain HStacks compress children instead of wrapping
+  them; badge/link text had no fixed size.
+- Fix: badges and links use the existing FlowLayout (wrap whole
+  pills/buttons), badge and verdict labels are single-line
+  fixed-size, and Requires Node stacks its verdict under the
+  range via ViewThatFits when narrow.
+- Rule: at narrow widths, wrap whole controls or stack them —
+  never let a container squeeze text mid-word.

@@ -215,7 +215,7 @@ struct AppDetail: View {
                         }
                         // Identity badges (S-056): version, source,
                         // and the active Node, at a glance.
-                        HStack(spacing: Space.xs) {
+                        FlowLayout(spacing: Space.xs, lineSpacing: Space.xs) {
                             if app.version != "—" { titleBadge(app.version) }
                             titleBadge(app.appKind.label)
                             if let activeNode { titleBadge("Node \(activeNode)") }
@@ -305,7 +305,7 @@ struct AppDetail: View {
                         return nil
                     }()
                     if homepageLink != nil || releaseLink != nil || repositoryLink != nil {
-                        HStack(spacing: Space.md) {
+                        FlowLayout(spacing: Space.md, lineSpacing: Space.xs) {
                             if let homepageLink { linkButton("Homepage", url: homepageLink) }
                             if let releaseLink {
                                 linkButton("Release Notes", url: releaseLink)
@@ -350,9 +350,18 @@ struct AppDetail: View {
                     if !app.runtimeRequirement.isEmpty {
                         if let nodeRequirement = NodeRuntime.nodeRequirement(in: app.runtimeRequirement) {
                             LabeledContent("Requires Node") {
-                                HStack(spacing: Space.sm) {
-                                    Text(nodeRequirement).textSelection(.enabled)
-                                    nodeCheck(app, requirement: nodeRequirement)
+                                // Inline when wide; stacked (verdict
+                                // under the range) when the pane is
+                                // too narrow to hold both (S-059).
+                                ViewThatFits(in: .horizontal) {
+                                    HStack(spacing: Space.sm) {
+                                        Text(nodeRequirement).textSelection(.enabled)
+                                        nodeCheck(app, requirement: nodeRequirement)
+                                    }
+                                    VStack(alignment: .trailing, spacing: Space.xs) {
+                                        Text(nodeRequirement).textSelection(.enabled)
+                                        nodeCheck(app, requirement: nodeRequirement)
+                                    }
                                 }
                             }
                         } else {
@@ -862,6 +871,8 @@ struct AppDetail: View {
     private func titleBadge(_ text: String, accent: Bool = false) -> some View {
         Text(text)
             .font(.caption.weight(.semibold))
+            .lineLimit(1)
+            .fixedSize(horizontal: true, vertical: false)
             .foregroundStyle(accent ? Palette.accentText : Color.secondary)
             .padding(.horizontal, Space.sm)
             .padding(.vertical, Space.xs)
@@ -893,11 +904,15 @@ struct AppDetail: View {
         if let active = NodeRuntime.activeVersion(commandFolder: app.sourceFolder) {
             if NodeRuntime.satisfies(requirement: requirement, nodeVersion: active) == true {
                 Label("Node \(active)", systemImage: "checkmark.circle.fill")
+                    .lineLimit(1)
+                    .fixedSize(horizontal: true, vertical: false)
                     .foregroundStyle(.green)
                     .help("Active Node \(active) satisfies this requirement")
                     .accessibilityLabel("Active Node \(active) satisfies this requirement")
             } else if NodeRuntime.satisfies(requirement: requirement, nodeVersion: active) == false {
                 Label("Node \(active)", systemImage: "xmark.circle.fill")
+                    .lineLimit(1)
+                    .fixedSize(horizontal: true, vertical: false)
                     .foregroundStyle(.red)
                     .help("Active Node \(active) does not satisfy this requirement")
                     .accessibilityLabel("Active Node \(active) does not satisfy this requirement")

@@ -1605,6 +1605,39 @@ UX:
 - Words: "Dependencies", group captions "Depends On" / "Used By"
 - Access: dependency buttons unchanged; empty line is text
 
+## M26 — Toolbar breathing room
+
+### S-059 List controls move to the list pane; toolbar keeps maintenance
+As the user, the window toolbar never squeezes its labeled
+buttons into overlapping capsules: the controls that act on
+the list (view mode, Filter, Sort) sit in a slim row at the
+top of the list pane with their full labels, and the toolbar
+keeps only Check for Updates, the prominent Update All, an
+icon-only Refresh, and search.
+Screens: all-light.png, npm-dark.png; narrow-window capture
+Depends: S-044 (view modes), S-048 (filter/sort controls)
+Acceptance:
+- [snap] At default width the toolbar shows no overlapping
+  capsules; at minimum window width (760pt) it still does not.
+- [snap] The list control row shows on normal and Storage
+  pages (toggle disabled on Storage) and not on Health;
+  Filter keeps its active-count label; Sort keeps its value.
+- [self] The moved controls bind the same model state as the
+  old toolbar items (existing filter/sort/view checks pass);
+  Update All remains the disabled-when-empty confirmation flow.
+Status: done
+
+UX:
+- Flow: window opens -> toolbar holds maintenance actions ->
+  list row filters/sorts/views the list below it
+- Surface: window toolbar (trailing), list pane top row
+- States: Update All filled/prominent when pending work
+  exists, plainly disabled when none; Refresh icon-only with
+  help tip and ⌘R unchanged
+- Words: no new words; "Refresh List" lives in help/accessibility
+- Access: icon-only Refresh keeps its accessibility label;
+  moved menus keep their labels and active-count announcements
+
 ## Later
 - S-040 Open-source release: final name and bundle ID, notarized DMG,
   README with screenshots. Preceded by a full `mac-design` audit pass
