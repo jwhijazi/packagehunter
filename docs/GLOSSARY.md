@@ -13,6 +13,8 @@ for milestone 1; later stories add terms before they are built.
 | Entry Type | What the file on disk is: App Bundle, Binary, Script, or Symlink | format, nature |
 | Size on Disk | Total bytes the app's own files occupy; symlink targets outside the app are not double-counted | Weight, Footprint |
 | Version | The installed version, when the app carries one (npm: from its `package.json`); otherwise "—" | Build |
+| Latest | The newest version the manager knows, shown beside Version with a Major/Minor/Patch badge when it is newer | Newest Version |
+| Requires Node | A package's Node engines range, with a green check or red cross against the Node beside its own manager | Needs, Node Requirement |
 | Latest Version | The newest version the registry reports, shown only after a check | Newest, Remote Version |
 | Dependency | Something an app needs in order to run, nested as deep as it goes | Requirement (a runtime need is shown as its own line) |
 | Used By | The found apps whose dependency tree contains this app | Dependents, Blockers |

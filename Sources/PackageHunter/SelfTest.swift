@@ -565,6 +565,13 @@ enum SelfTest {
                         && PackageAction.openHomepage.isAvailable(for: stateApp, model: model)
                         && PackageAction.contextActions(for: stateApp, model: model)
                             == [.update, .favorite, .reveal, .copyPath, .openHomepage])
+                check("an outdated row's bump is classified for its badge (S-056)",
+                      VersionBump.between(installed: "1.0.0", latest: "2.0.0") == .major)
+                check("engines ranges evaluate against a node version (S-057)",
+                      NodeRuntime.satisfies(requirement: "node ^18.18.0 || ^20.9.0 || >=21.1.0",
+                                              nodeVersion: "22.22.3") == true
+                        && NodeRuntime.satisfies(requirement: "node ^18.18.0 || ^20.9.0 || >=21.1.0",
+                                                   nodeVersion: "19.0.0") == false)
                 check("a populated store opens from cache; only an empty store scans on launch",
                       !ScanPolicy.shouldScanOnLaunch(existingCount: 120, hasScannedThisLaunch: false)
                         && ScanPolicy.shouldScanOnLaunch(existingCount: 0, hasScannedThisLaunch: false))

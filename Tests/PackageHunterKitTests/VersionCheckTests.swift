@@ -89,3 +89,13 @@ func checkerErrorsAndAvailability() async {
     #expect(await !(checker.isUpdateAvailable(installed: "1.0.1", latest: "1.0.1")))
     #expect(await !(checker.isUpdateAvailable(installed: "—", latest: "1.0.1")))
 }
+
+@Test("VersionBump names the first differing component (S-056)")
+func versionBump() {
+    #expect(VersionBump.between(installed: "0.34.6", latest: "0.37.0") == .minor)
+    #expect(VersionBump.between(installed: "9.0.0", latest: "10.0.0") == .major)
+    #expect(VersionBump.between(installed: "9.0.0", latest: "9.0.7") == .patch)
+    #expect(VersionBump.between(installed: "9.0.0", latest: "9.0.0") == nil)
+    #expect(VersionBump.between(installed: "9.0.7", latest: "9.0.0") == nil)
+    #expect(VersionBump.between(installed: "—", latest: "9.0.0") == nil)
+}

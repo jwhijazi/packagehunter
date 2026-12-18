@@ -1521,6 +1521,90 @@ UX:
 - Access: toggle is a real button with its own label; VoiceOver
   reads the plain summary
 
+## M25 — Detail pane at a glance
+
+### S-056 Version arrow, Latest, bump badge, and title badges
+As the user, the detail pane shows at a glance what is installed
+and what is newer — `0.34.6 → 0.37.0` with a Minor badge, a
+visible Latest row — and small badges under the title summarise
+version, source, and the active Node version.
+Screens: all-light.png (eslint 9.0.0 → 9.16.0, Minor badge)
+Depends: S-046 (detail fields), S-049 (update slot)
+Acceptance:
+- [unit] VersionBump classifies installed→latest as Major /
+  Minor / Patch (nil when not newer or unparseable).
+- [snap] An outdated row's Version reads installed → latest;
+  the Latest row appears whenever a latest version is known.
+- [snap] Title badges show version, source (Kind), and Node
+  version (npm/Bun rows with a resolvable sibling node);
+  outdated rows show the arrow and bump badge.
+Status: done
+
+UX:
+- Flow: select package -> badges under the title identify it ->
+  Version row compares installed to latest -> header slot still
+  owns the Update action
+- Surface: detail header (badges), fields section (Version/Latest)
+- States: unknown version = no version badge; no newer version =
+  plain version, no badge; Node badge only when resolvable
+- Words: "Latest", badges "Major" / "Minor" / "Patch"
+- Access: badges read as plain text; bump meaning also carried
+  by the arrow text
+
+### S-057 Labeled link buttons and a checked Requires Node
+As the user, Homepage / Release Notes / Repository are labeled
+buttons instead of raw URLs, and the runtime row is "Requires
+Node" with a green check or red cross against the active Node
+version found beside the package's own manager.
+Screens: all-light.png (eslint links + green Node check)
+Depends: S-042 (homepage links), S-046 (Needs row)
+Acceptance:
+- [unit] NodeRuntime parses the version out of fnm/nvm/Cellar
+  node paths, finds the active version beside a bin folder, and
+  evaluates engines ranges (`>=`, `^`, `~`, bare, `x`, `||`)
+  against it; non-node engines in the requirement are ignored.
+- [unit] Release-notes/repository URL derivation is unchanged
+  (S-046 tests); link buttons carry the destination as help text.
+- [snap] Links render as labeled buttons ("Homepage ↗",
+  "Release Notes ↗"); eslint shows "Requires Node ^18.18.0 ||
+  ^20.9.0 || >=21.1.0" with a green check for Node 22.x.
+Status: done
+
+UX:
+- Flow: select npm/Bun package -> Requires Node row shows the
+  range, then ✓/✗ with the active version beside it
+- Surface: fields section (link row, Requires Node row)
+- States: no active Node found = "Active Node unknown", no
+  colored verdict; non-Node requirements keep the Needs label
+- Words: "Requires Node", link titles "Homepage", "Release
+  Notes", "Repository"
+- Access: verdict icon + version text read together ("Node
+  22.22.3" beside the requirement); color never alone
+
+### S-058 One compact Dependencies section; selectable info rows
+As the user, Depends On and Used By live in one Dependencies
+section — one line when both are empty instead of two empty
+cards — and every info value in the grouped Form can be copied
+by selecting it, like System Settings.
+Screens: shell-light.png (one-line Dependencies), all-light.png
+Depends: S-046 (dependency sections)
+Acceptance:
+- [snap] Both groups still render with their content under one
+  heading; the empty state is a single secondary line.
+- [snap] A package with neither group shows one compact
+  section; eslint shows both groups under one heading.
+- [snap] All remaining plain-text field values (Latest,
+  Requires Node, Installed As included) are selectable.
+Status: done
+
+UX:
+- Flow: select package -> Dependencies section (groups appear
+  only when they have content) -> values copy via selection
+- Surface: detail Form, one Dependencies section
+- States: brew deps loading row unchanged; empty = one line
+- Words: "Dependencies", group captions "Depends On" / "Used By"
+- Access: dependency buttons unchanged; empty line is text
+
 ## Later
 - S-040 Open-source release: final name and bundle ID, notarized DMG,
   README with screenshots. Preceded by a full `mac-design` audit pass

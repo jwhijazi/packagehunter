@@ -45,6 +45,23 @@ public struct Semver: Comparable, Sendable, Equatable {
     }
 }
 
+/// How far an available update reaches (S-056): the first
+/// component that differs between the installed and latest
+/// version. Nil when latest is not newer or either side does
+/// not parse.
+public enum VersionBump: String, Sendable {
+    case major = "Major"
+    case minor = "Minor"
+    case patch = "Patch"
+
+    public static func between(installed: String, latest: String) -> VersionBump? {
+        guard let from = Semver(string: installed), let to = Semver(string: latest), to > from else { return nil }
+        if to.major != from.major { return .major }
+        if to.minor != from.minor { return .minor }
+        return .patch
+    }
+}
+
 public enum VersionCheckError: Error, Equatable, Sendable {
     case httpStatus(Int)
     case invalidResponse

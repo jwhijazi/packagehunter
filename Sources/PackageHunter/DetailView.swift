@@ -191,6 +191,10 @@ struct AppDetail: View {
             // keeps the detail pane plain even for a row inserted
             // by any path that missed ingestion cleaning.
             let displaySummary = SummaryExtractor.plainText(app.summary)
+            // The Node that runs this package (S-056/S-057): the
+            // sibling node in its manager's bin folder.
+            let activeNode = (app.appKind == .npm || app.appKind == .bun)
+                ? NodeRuntime.activeVersion(commandFolder: app.sourceFolder) : nil
             Form {
                 // Header: the name big, its summary right under it,
                 // and the favorite star where your hand expects it.
@@ -209,6 +213,14 @@ struct AppDetail: View {
                             .help(app.isStarred ? "Remove from Favorites" : "Add to Favorites")
                             .accessibilityLabel(app.isStarred ? "Remove from Favorites" : "Add to Favorites")
                         }
+                        // Identity badges (S-056): version, source,
+                        // and the active Node, at a glance.
+                        HStack(spacing: Space.xs) {
+                            if app.version != "—" { titleBadge(app.version) }
+                            titleBadge(app.appKind.label)
+                            if let activeNode { titleBadge("Node \(activeNode)") }
+                        }
+                        .accessibilityElement(children: .combine)
                         // Core safety callout (S-054): at the top of
                         // the card, above the actions it explains.
                         if let coreMessage = model.coreMessage(for: app) {
@@ -260,28 +272,45 @@ struct AppDetail: View {
                 // license, tap, install info, size, badges.
                 Section {
                     LabeledContent("Version") {
-                        Text(app.version).textSelection(.enabled)
-                    }
-                    if !app.homepage.isEmpty, !(app.appKind == .swiftPackage && app.homepage == app.repositoryURL) {
-                        LabeledContent("Homepage") {
-                            linkValue(app.homepage)
-                        }
-                    }
-                    if app.appKind == .npm || app.appKind == .bun {
-                        if let releaseURL = FolderScanner.releaseNotesURL(repository: app.repositoryURL) {
-                            LabeledContent("Release Notes") {
-                                linkValue(releaseURL)
-                            }
-                        } else if !app.repositoryURL.isEmpty, app.repositoryURL != app.homepage {
-                            LabeledContent("Repository") {
-                                linkValue(app.repositoryURL)
+                        HStack(spacing: Space.sm) {
+                            Text(app.isOutdated && !app.latestVersion.isEmpty
+                                ? "\(app.version) → \(app.latestVersion)" : app.version)
+                                .textSelection(.enabled)
+                            if app.isOutdated,
+                               let bump = VersionBump.between(installed: app.version, latest: app.latestVersion) {
+                                titleBadge(bump.rawValue, accent: true)
                             }
                         }
-                    } else if app.appKind == .swiftPackage {
-                        let repo = app.repositoryURL.isEmpty ? app.homepage : app.repositoryURL
-                        if !repo.isEmpty {
-                            LabeledContent("Repository") {
-                                linkValue(repo)
+                    }
+                    if !app.latestVersion.isEmpty {
+                        LabeledContent("Latest") {
+                            Text(app.latestVersion).textSelection(.enabled)
+                        }
+                    }
+                    // Links as labeled buttons (S-057), not raw URLs.
+                    let homepageLink: String? = (!app.homepage.isEmpty
+                        && !(app.appKind == .swiftPackage && app.homepage == app.repositoryURL))
+                        ? app.homepage : nil
+                    let releaseLink: String? = (app.appKind == .npm || app.appKind == .bun)
+                        ? FolderScanner.releaseNotesURL(repository: app.repositoryURL) : nil
+                    let repositoryLink: String? = {
+                        if app.appKind == .npm || app.appKind == .bun {
+                            return (!app.repositoryURL.isEmpty && app.repositoryURL != app.homepage
+                                && releaseLink == nil) ? app.repositoryURL : nil
+                        }
+                        if app.appKind == .swiftPackage {
+                            let repo = app.repositoryURL.isEmpty ? app.homepage : app.repositoryURL
+                            return repo.isEmpty ? nil : repo
+                        }
+                        return nil
+                    }()
+                    if homepageLink != nil || releaseLink != nil || repositoryLink != nil {
+                        HStack(spacing: Space.md) {
+                            if let homepageLink { linkButton("Homepage", url: homepageLink) }
+                            if let releaseLink {
+                                linkButton("Release Notes", url: releaseLink)
+                            } else if let repositoryLink {
+                                linkButton("Repository", url: repositoryLink)
                             }
                         }
                     }
@@ -304,6 +333,7 @@ struct AppDetail: View {
                     if app.appKind == .brew && app.brewDepsFetched {
                         LabeledContent("Installed As") {
                             Text(app.installedOnRequest ? "On request" : "Dependency")
+                                .textSelection(.enabled)
                                 .help(app.installedOnRequest
                                       ? "You asked Homebrew to install this package"
                                       : "Installed because another package needs it")
@@ -318,8 +348,17 @@ struct AppDetail: View {
                         }
                     }
                     if !app.runtimeRequirement.isEmpty {
-                        LabeledContent("Needs") {
-                            Text(app.runtimeRequirement).textSelection(.enabled)
+                        if let nodeRequirement = NodeRuntime.nodeRequirement(in: app.runtimeRequirement) {
+                            LabeledContent("Requires Node") {
+                                HStack(spacing: Space.sm) {
+                                    Text(nodeRequirement).textSelection(.enabled)
+                                    nodeCheck(app, requirement: nodeRequirement)
+                                }
+                            }
+                        } else {
+                            LabeledContent("Needs") {
+                                Text(app.runtimeRequirement).textSelection(.enabled)
+                            }
                         }
                     }
                     if !app.executablePaths.isEmpty {
@@ -345,37 +384,47 @@ struct AppDetail: View {
                             .textSelection(.enabled)
                     }
                 }
-                Section("Depends On") {
+                // One compact Dependencies section (S-058): each
+                // group appears only when it has content; both
+                // empty is a single line, not two empty cards.
+                Section("Dependencies") {
                     if model.brewDepsLoadingUUID == app.uuid {
                         HStack(spacing: Space.sm) {
                             ProgressView().controlSize(.small)
                             Text("Loading dependencies…")
                                 .foregroundStyle(.secondary)
                         }
-                    } else {
-                        dependencyRows(app.dependencyTree, depth: 0)
-                    }
-                }
-                Section("Used By") {
-                    if dependents.isEmpty {
-                        Text("Nothing else found depends on this")
+                    } else if app.dependencyTree.isEmpty && dependents.isEmpty {
+                        Text("No dependencies, and nothing else depends on this")
                             .foregroundStyle(.secondary)
                     } else {
-                        ForEach(dependents) { dependent in
-                            Button {
-                                model.sidebar = AppModel.sidebarPage(for: dependent.appKind)
-                                model.selection = dependent.uuid
-                            } label: {
-                                HStack {
-                                    Text(dependent.name)
-                                    Spacer(minLength: Space.sm)
-                                    Text(dependent.appKind.label)
-                                        .foregroundStyle(.secondary)
+                        if !app.dependencyTree.isEmpty {
+                            Text("Depends On")
+                                .font(.caption.weight(.semibold))
+                                .foregroundStyle(.secondary)
+                            dependencyRows(app.dependencyTree, depth: 0)
+                        }
+                        if !dependents.isEmpty {
+                            Text("Used By")
+                                .font(.caption.weight(.semibold))
+                                .foregroundStyle(.secondary)
+                                .padding(.top, app.dependencyTree.isEmpty ? 0 : Space.sm)
+                            ForEach(dependents) { dependent in
+                                Button {
+                                    model.sidebar = AppModel.sidebarPage(for: dependent.appKind)
+                                    model.selection = dependent.uuid
+                                } label: {
+                                    HStack {
+                                        Text(dependent.name)
+                                        Spacer(minLength: Space.sm)
+                                        Text(dependent.appKind.label)
+                                            .foregroundStyle(.secondary)
+                                    }
+                                    .contentShape(Rectangle())
                                 }
-                                .contentShape(Rectangle())
+                                .buttonStyle(.borderless)
+                                .accessibilityLabel("Select \(dependent.name)")
                             }
-                            .buttonStyle(.borderless)
-                            .accessibilityLabel("Select \(dependent.name)")
                         }
                     }
                 }
@@ -808,20 +857,59 @@ struct AppDetail: View {
         "\(app.uuid.uuidString)-\(name)"
     }
 
+    /// A small pill badge (S-056): neutral under the title,
+    /// accent for the version-bump badge.
+    private func titleBadge(_ text: String, accent: Bool = false) -> some View {
+        Text(text)
+            .font(.caption.weight(.semibold))
+            .foregroundStyle(accent ? Palette.accentText : Color.secondary)
+            .padding(.horizontal, Space.sm)
+            .padding(.vertical, Space.xs)
+            .background(accent ? Palette.accent.opacity(0.15) : Color.secondary.opacity(0.12),
+                        in: Capsule())
+    }
+
+    /// A labeled link button (S-057): the destination stays
+    /// visible in the help tip instead of as raw-URL text.
     @ViewBuilder
-    private func linkValue(_ url: String) -> some View {
+    private func linkButton(_ title: String, url: String) -> some View {
         if let destination = URL(string: url) {
             Link(destination: destination) {
-                Text(url)
-                    .lineLimit(1)
-                    .truncationMode(.middle)
+                Label(title, systemImage: "arrow.up.right.square")
             }
             .help(url)
+            .accessibilityLabel("\(title): \(url)")
         } else {
-            Text(url)
-                .lineLimit(1)
-                .truncationMode(.middle)
+            Text(title)
+                .foregroundStyle(.secondary)
                 .help(url)
+        }
+    }
+
+    /// The active-Node verdict beside a Requires Node range
+    /// (S-057): green check, red cross, or a plain unknown.
+    @ViewBuilder
+    private func nodeCheck(_ app: DiscoveredApp, requirement: String) -> some View {
+        if let active = NodeRuntime.activeVersion(commandFolder: app.sourceFolder) {
+            if NodeRuntime.satisfies(requirement: requirement, nodeVersion: active) == true {
+                Label("Node \(active)", systemImage: "checkmark.circle.fill")
+                    .foregroundStyle(.green)
+                    .help("Active Node \(active) satisfies this requirement")
+                    .accessibilityLabel("Active Node \(active) satisfies this requirement")
+            } else if NodeRuntime.satisfies(requirement: requirement, nodeVersion: active) == false {
+                Label("Node \(active)", systemImage: "xmark.circle.fill")
+                    .foregroundStyle(.red)
+                    .help("Active Node \(active) does not satisfy this requirement")
+                    .accessibilityLabel("Active Node \(active) does not satisfy this requirement")
+            } else {
+                Text("Node \(active)")
+                    .foregroundStyle(.secondary)
+                    .accessibilityLabel("Active Node \(active)")
+            }
+        } else {
+            Text("Active Node unknown")
+                .foregroundStyle(.secondary)
+                .accessibilityLabel("Active Node unknown")
         }
     }
 

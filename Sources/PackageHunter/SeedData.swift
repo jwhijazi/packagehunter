@@ -220,5 +220,10 @@ enum SeedData {
         if ProcessInfo.processInfo.environment["APP_CORE_DETAIL"] == "1" {
             model.selection = inserted.first { $0.name == "git" && $0.appKind == .brew }?.uuid
         }
+        // Snapshot-only no-dependencies detail (S-058): backup.py
+        // has neither Depends On nor Used By content.
+        if ProcessInfo.processInfo.environment["APP_NO_DEPS_DETAIL"] == "1" {
+            model.selection = inserted.first { $0.name == "backup.py" }?.uuid
+        }
     }
 }
