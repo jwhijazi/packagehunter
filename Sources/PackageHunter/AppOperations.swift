@@ -76,6 +76,7 @@ extension AppModel {
         switch app.appKind {
         case .npm, .bun: return app.updateAvailable
         case .rust: return !app.formula.isEmpty && app.updateAvailable
+        case .python: return !app.formula.isEmpty && app.updateAvailable
         case .brew: return true
         case .swiftPackage: return app.isGitRepo
         case .shell, .swift, .app: return false
@@ -99,6 +100,8 @@ extension AppModel {
             return "Core app — removal is disabled. Updates run through git."
         case .rust:
             return "Core app — removal is disabled. Updates run through rustup."
+        case .python:
+            return "Core app — removal is disabled. Updates run through uv."
         case .shell, .swift, .app:
             return "Core app — PackageHunter won't remove or update it. Update it with its own installer."
         }
@@ -193,8 +196,10 @@ extension AppModel {
     /// save each answer as it lands, and report one inline line if any
     /// fetch fails. Shell/Swift apps have no registry and are skipped.
     func performCheck(checker: VersionChecker, cratesChecker: VersionChecker? = nil,
+                      pypiChecker: VersionChecker? = nil,
                       onlyUUID: UUID? = nil, force: Bool = false) async {
         let cratesChecker = cratesChecker ?? VersionChecker(fetcher: CratesIoRegistryFetcher())
+        let pypiChecker = pypiChecker ?? VersionChecker(fetcher: PyPIRegistryFetcher())
         guard !isCheckingUpdates else { return }
         let context = container.mainContext
         let all = (try? context.fetch(FetchDescriptor<DiscoveredApp>())) ?? []
@@ -209,9 +214,11 @@ extension AppModel {
             for app in targets {
                 // Rust rows ask crates.io about their crate; the
                 // rest ask the npm registry about their package (S-060).
-                let name = app.appKind == .rust && !app.formula.isEmpty ? app.formula : app.name
+                let named = (app.appKind == .rust || app.appKind == .python) && !app.formula.isEmpty
+                let name = named ? app.formula : app.name
                 let uuid = app.uuid
-                let activeChecker = app.appKind == .rust ? cratesChecker : checker
+                let activeChecker = app.appKind == .rust ? cratesChecker
+                    : (app.appKind == .python ? pypiChecker : checker)
                 group.addTask { [activeChecker] in
                     do {
                         return (uuid, try await activeChecker.latestVersion(for: name, force: force))
@@ -249,7 +256,8 @@ extension AppModel {
         all.filter { app in
             let isNpmLike = app.appKind == .npm || app.appKind == .bun
             let isRustCrate = app.appKind == .rust && !app.formula.isEmpty
-            guard isNpmLike || isRustCrate else { return false }
+            let isUvTool = app.appKind == .python && !app.formula.isEmpty
+            guard isNpmLike || isRustCrate || isUvTool else { return false }
             if let onlyUUID { return app.uuid == onlyUUID }
             guard let checked = app.lastCheckedAt else { return true }
             return now.timeIntervalSince(checked) >= VersionChecker.cacheLifetime
@@ -285,6 +293,7 @@ extension AppModel {
         case .npm: .npm
         case .bun: .bun
         case .rust: .rust
+        case .python: .python
         case .shell: .shell
         case .swift: .swift
         case .brew: .brew
@@ -315,6 +324,7 @@ extension AppModel {
         case .npm: return ManagerCommands.resolveNPM(home: home, sourceFolder: app.sourceFolder)
         case .bun: return ManagerCommands.resolveBun(home: home, sourceFolder: app.sourceFolder)
         case .rust: return ManagerCommands.resolveCargo(home: home, sourceFolder: app.sourceFolder)
+        case .python: return ManagerCommands.resolveUv(home: home, sourceFolder: app.sourceFolder)
         case .brew: return ManagerCommands.resolveBrew(home: home, sourceFolder: app.sourceFolder)
         case .swiftPackage: return ManagerCommands.resolveGit()
         case .shell, .swift, .app: return nil
@@ -328,6 +338,7 @@ extension AppModel {
         case .npm: return ManagerCommands.npmUpdate(npm: managerPath, package: app.name)
         case .bun: return ManagerCommands.bunUpdate(bun: managerPath, package: app.name)
         case .rust: return ManagerCommands.cargoUpdate(cargo: managerPath, package: app.formula.isEmpty ? app.name : app.formula)
+        case .python: return ManagerCommands.uvToolUpgrade(uv: managerPath, package: app.formula.isEmpty ? app.name : app.formula)
         case .shell, .swift, .app: return ManagerCommand(executable: managerPath, arguments: [])
         }
     }
@@ -338,6 +349,7 @@ extension AppModel {
         case .brew: "brew"
         case .bun: "bun"
         case .rust: "cargo"
+        case .python: "uv"
         case .swiftPackage: "git"
         default: "npm"
         }
@@ -349,6 +361,7 @@ extension AppModel {
         case .npm: return ManagerCommands.npmRemove(npm: managerPath, package: app.name)
         case .bun: return ManagerCommands.bunRemove(bun: managerPath, package: app.name)
         case .rust: return ManagerCommands.cargoRemove(cargo: managerPath, package: app.formula.isEmpty ? app.name : app.formula)
+        case .python: return ManagerCommands.uvToolRemove(uv: managerPath, package: app.formula.isEmpty ? app.name : app.formula)
         case .shell, .swift, .app, .swiftPackage: return ManagerCommand(executable: managerPath, arguments: [])
         }
     }
@@ -357,7 +370,7 @@ extension AppModel {
     /// then rescan so the new version (and cleared update state) show.
     /// Core apps may be updated; only removal is blocked for them.
     func updateApp(_ app: DiscoveredApp) {
-        guard app.appKind == .npm || app.appKind == .bun || app.appKind == .rust || app.appKind == .brew || app.appKind == .swiftPackage, updatingUUID == nil else { return }
+        guard app.appKind == .npm || app.appKind == .bun || app.appKind == .brew || app.appKind == .swiftPackage || (app.appKind == .rust && !app.formula.isEmpty) || (app.appKind == .python && !app.formula.isEmpty), updatingUUID == nil else { return }
         guard let managerPath = managerPath(for: app) else {
             let message = "Couldn't find \(managerName(for: app)) to update \(app.name)."
             beginOperation(uuid: app.uuid, title: "Updating \(app.name)", command: "")
@@ -575,7 +588,7 @@ extension AppModel {
     /// app is unchanged. Output streams into the operation log live.
     func performUpdate(_ app: DiscoveredApp, runner: any CommandRunning, managerPath: String,
                        showsToast: Bool = true) async -> Bool {
-        guard app.appKind == .npm || app.appKind == .bun || app.appKind == .brew || app.appKind == .swiftPackage || (app.appKind == .rust && !app.formula.isEmpty), updatingUUID == nil else { return false }
+        guard app.appKind == .npm || app.appKind == .bun || app.appKind == .brew || app.appKind == .swiftPackage || (app.appKind == .rust && !app.formula.isEmpty) || (app.appKind == .python && !app.formula.isEmpty), updatingUUID == nil else { return false }
         let command = updateCommand(for: app, managerPath: managerPath)
         beginOperation(uuid: app.uuid, title: "Updating \(app.name)", command: command.displayString)
         updatingUUID = app.uuid
@@ -660,6 +673,13 @@ extension AppModel {
             // Cargo bins are plain files: the plan is every bin
             // the uninstall removes (grouped rows list them all).
             files.append(contentsOf: app.executablePaths.isEmpty ? [app.path] : app.executablePaths)
+        case .python:
+            // uv tools only (S-061): the uninstall deletes the
+            // tool venv dir and every bin it installed.
+            // Interpreter rows are discover-only and plan nothing.
+            guard !app.formula.isEmpty else { return [] }
+            files.append(app.path)
+            files.append(contentsOf: app.executablePaths)
         case .swiftPackage:
             files.append(app.path)
         case .shell, .swift, .app:
@@ -683,7 +703,7 @@ extension AppModel {
     /// first (behind the button's spinner) so the dialog can warn
     /// about dependents with current data.
     func requestRemoveConfirmation(_ app: DiscoveredApp) {
-        guard canRemove(app), app.appKind == .npm || app.appKind == .bun || app.appKind == .brew || app.appKind == .swiftPackage || (app.appKind == .rust && !app.formula.isEmpty) else { return }
+        guard canRemove(app), app.appKind == .npm || app.appKind == .bun || app.appKind == .brew || app.appKind == .swiftPackage || (app.appKind == .rust && !app.formula.isEmpty) || (app.appKind == .python && !app.formula.isEmpty) else { return }
         if app.appKind == .brew && !app.isCask {
             preparingRemoveUUID = app.uuid
             removePrepTask = Task { @MainActor in
@@ -705,7 +725,7 @@ extension AppModel {
     }
 
     func removeApp(_ app: DiscoveredApp) {
-        guard canRemove(app), app.appKind == .npm || app.appKind == .bun || app.appKind == .brew || app.appKind == .swiftPackage || (app.appKind == .rust && !app.formula.isEmpty) else { return }
+        guard canRemove(app), app.appKind == .npm || app.appKind == .bun || app.appKind == .brew || app.appKind == .swiftPackage || (app.appKind == .rust && !app.formula.isEmpty) || (app.appKind == .python && !app.formula.isEmpty) else { return }
         removeConfirmationUUID = nil
         let resolvedManagerPath = managerPath(for: app)
         guard app.appKind == .swiftPackage || resolvedManagerPath != nil else {
@@ -731,7 +751,7 @@ extension AppModel {
     func performRemove(_ app: DiscoveredApp, runner: any CommandRunning, managerPath: String,
                        showsToast: Bool = true,
                        onSuccess: () async -> Void = {}) async -> Bool {
-        guard canRemove(app), app.appKind == .npm || app.appKind == .bun || app.appKind == .brew || app.appKind == .swiftPackage || (app.appKind == .rust && !app.formula.isEmpty), removingUUID == nil else { return false }
+        guard canRemove(app), app.appKind == .npm || app.appKind == .bun || app.appKind == .brew || app.appKind == .swiftPackage || (app.appKind == .rust && !app.formula.isEmpty) || (app.appKind == .python && !app.formula.isEmpty), removingUUID == nil else { return false }
         let commandText = removalCommandText(for: app, managerPath: managerPath)
         beginOperation(uuid: app.uuid, title: "Removing \(app.name)", command: commandText)
         removingUUID = app.uuid
@@ -802,7 +822,8 @@ extension AppModel {
     func removableSelectedApps(among apps: [DiscoveredApp]) -> [DiscoveredApp] {
         selectedApps(among: apps).filter {
             canRemove($0) && ($0.appKind == .npm || $0.appKind == .bun || $0.appKind == .brew
-                || $0.appKind == .swiftPackage || ($0.appKind == .rust && !$0.formula.isEmpty))
+                || $0.appKind == .swiftPackage || ($0.appKind == .rust && !$0.formula.isEmpty)
+                || ($0.appKind == .python && !$0.formula.isEmpty))
         }
     }
 

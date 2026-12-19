@@ -211,6 +211,7 @@ final class DiscoveredApp {
         case .npm: "shippingbox"
         case .bun: "hare"
         case .rust: "gearshape.2"
+        case .python: "chevron.left.forwardslash.chevron.right"
         case .shell: entryKind == .appBundle ? "app.badge" : "terminal"
         case .swift: "swift"
         case .brew: "cup.and.saucer"
@@ -234,7 +235,7 @@ enum SidebarItem: String, CaseIterable, Identifiable {
     // Library
     case all, favorites, updates
     // Sources
-    case apps, brew, npm, bun, rust, swiftpackages, swift, shell
+    case apps, brew, npm, bun, rust, python, swiftpackages, swift, shell
     // Maintenance
     case health, storage
 
@@ -243,7 +244,7 @@ enum SidebarItem: String, CaseIterable, Identifiable {
     var section: SidebarSection {
         switch self {
         case .all, .favorites, .updates: .library
-        case .apps, .brew, .npm, .bun, .rust, .swiftpackages, .swift, .shell: .sources
+        case .apps, .brew, .npm, .bun, .rust, .python, .swiftpackages, .swift, .shell: .sources
         case .health, .storage: .maintenance
         }
     }
@@ -256,6 +257,7 @@ enum SidebarItem: String, CaseIterable, Identifiable {
         case .npm: AppKind.npm.label
         case .bun: AppKind.bun.label
         case .rust: AppKind.rust.label
+        case .python: AppKind.python.label
         case .shell: AppKind.shell.label
         // Not "Swift Packages": those are source checkouts. This page
         // is the installed commands (S-045).
@@ -273,6 +275,7 @@ enum SidebarItem: String, CaseIterable, Identifiable {
     var helpText: String? {
         switch self {
         case .rust: "Binaries installed with cargo install (~/.cargo/bin)"
+        case .python: "Tools installed with uv tool, and Python interpreters (uv/pyenv/mise/asdf)"
         case .swift: "Commands installed with swift package install (~/.swiftpm/bin) — not source packages"
         case .shell: "Scripts and binaries in bin folders that no package manager owns"
         default: nil
@@ -287,6 +290,7 @@ enum SidebarItem: String, CaseIterable, Identifiable {
         case .npm: "shippingbox"
         case .bun: "hare"
         case .rust: "gearshape.2"
+        case .python: "chevron.left.forwardslash.chevron.right"
         case .shell: "terminal"
         case .swift: "swift"
         case .brew: "cup.and.saucer"
@@ -305,6 +309,7 @@ enum SidebarItem: String, CaseIterable, Identifiable {
         case .npm: .npm
         case .bun: .bun
         case .rust: .rust
+        case .python: .python
         case .shell: .shell
         case .swift: .swift
         case .brew: .brew
@@ -1109,7 +1114,7 @@ final class AppModel {
                 if let folder = ManagerCommands.packageFolder(forPath: target) {
                     discovered.insert(folder)
                 }
-            case .shell, .swift, .app, .swiftPackage, .rust:
+            case .shell, .swift, .app, .swiftPackage, .rust, .python:
                 break
             }
         }

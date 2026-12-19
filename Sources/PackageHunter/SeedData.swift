@@ -131,6 +131,29 @@ enum SeedData {
                 path: "/Users/jalal/.cargo/bin/cargo", sourceFolder: "/Users/jalal/.cargo/bin",
                 entryType: .binary, sizeBytes: 12_000_000, isCore: true),
             ScannedApp(
+                name: "ruff", kind: .python,
+                path: "/Users/jalal/.local/share/uv/tools/ruff", sourceFolder: "/Users/jalal/.local/bin",
+                entryType: .packageFolder,
+                version: "0.14.0", sizeBytes: 12_000_000,
+                formula: "ruff",
+                summary: "An extremely fast Python linter and code formatter, written in Rust",
+                homepage: "https://github.com/astral-sh/ruff",
+                executablePaths: ["/Users/jalal/.local/bin/ruff"],
+                latestVersion: "0.15.0", license: "MIT",
+                repositoryURL: "https://github.com/astral-sh/ruff"),
+            ScannedApp(
+                name: "Python 3.15.0", kind: .python,
+                path: "/Users/jalal/.local/share/uv/python/cpython-3.15.0-macos-aarch64-none",
+                sourceFolder: "/Users/jalal/.local/share/uv/python",
+                entryType: .packageFolder,
+                version: "3.15.0", sizeBytes: 84_000_000,
+                summary: "",
+                homepage: "https://www.python.org",
+                executablePaths: [
+                    "/Users/jalal/.local/share/uv/python/cpython-3.15.0-macos-aarch64-none/bin/python3",
+                    "/Users/jalal/.local/share/uv/python/cpython-3.15.0-macos-aarch64-none/bin/python3.15",
+                ]),
+            ScannedApp(
                 name: "gone", kind: .npm,
                 path: "\(fnm)/bin/gone", sourceFolder: "\(fnm)/bin",
                 entryType: .symlink, symlinkTarget: "\(fnm)/lib/node_modules/gone/bin/gone"),
@@ -234,6 +257,10 @@ enum SeedData {
         // row, callout above its working Update button.
         if ProcessInfo.processInfo.environment["APP_CORE_DETAIL"] == "1" {
             model.selection = inserted.first { $0.name == "git" && $0.appKind == .brew }?.uuid
+        }
+        // Snapshot-only Python detail (S-061): the seeded uv tool.
+        if ProcessInfo.processInfo.environment["APP_PYTHON_DETAIL"] == "1" {
+            model.selection = inserted.first { $0.name == "ruff" }?.uuid
         }
         // Snapshot-only Rust detail (S-060): the seeded crate row.
         if ProcessInfo.processInfo.environment["APP_RUST_DETAIL"] == "1" {

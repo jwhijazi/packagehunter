@@ -5,6 +5,7 @@ public enum AppKind: String, Codable, Sendable, CaseIterable {
     case npm
     case bun
     case rust
+    case python
     case shell
     case swift
     case brew
@@ -16,6 +17,7 @@ public enum AppKind: String, Codable, Sendable, CaseIterable {
         case .npm: "npm"
         case .bun: "Bun"
         case .rust: "Rust"
+        case .python: "Python"
         case .shell: "Shell"
         case .swift: "Swift"
         case .brew: "Homebrew"
@@ -178,6 +180,12 @@ public struct ScanFolder: Sendable, Equatable {
     public var isSwiftBin: Bool
     /// Entries here are Cargo-installed binaries (e.g. ~/.cargo/bin).
     public var isRustBin: Bool
+    /// A root whose subdirectories are Python interpreter installs
+    /// (uv/pyenv/mise/asdf version dirs), S-061.
+    public var isPythonRoot: Bool
+    /// The uv tools root (`~/.local/share/uv/tools`): per-tool
+    /// venvs with receipts, S-061.
+    public var isUvToolRoot: Bool
     /// Entries here are GUI app bundles (e.g. /Applications).
     public var isApplications: Bool
     /// This folder is a root holding Swift package checkouts at
@@ -187,11 +195,14 @@ public struct ScanFolder: Sendable, Equatable {
     /// <project>/SourcePackages/checkouts/<package>.
     public var isDerivedData: Bool
 
-    public init(url: URL, isSwiftBin: Bool = false, isRustBin: Bool = false, isApplications: Bool = false,
+    public init(url: URL, isSwiftBin: Bool = false, isRustBin: Bool = false,
+                isPythonRoot: Bool = false, isUvToolRoot: Bool = false, isApplications: Bool = false,
                 isPackageRoot: Bool = false, isDerivedData: Bool = false) {
         self.url = url
         self.isSwiftBin = isSwiftBin
         self.isRustBin = isRustBin
+        self.isPythonRoot = isPythonRoot
+        self.isUvToolRoot = isUvToolRoot
         self.isApplications = isApplications
         self.isPackageRoot = isPackageRoot
         self.isDerivedData = isDerivedData
@@ -213,6 +224,11 @@ public struct ScanFolder: Sendable, Equatable {
             ScanFolder(url: homeURL(".bun/bin")),
             ScanFolder(url: homeURL(".swiftpm/bin"), isSwiftBin: true),
             ScanFolder(url: homeURL(".cargo/bin"), isRustBin: true),
+            ScanFolder(url: homeURL(".local/share/uv/tools"), isUvToolRoot: true),
+            ScanFolder(url: homeURL(".local/share/uv/python"), isPythonRoot: true),
+            ScanFolder(url: homeURL(".pyenv/versions"), isPythonRoot: true),
+            ScanFolder(url: homeURL(".local/share/mise/installs/python"), isPythonRoot: true),
+            ScanFolder(url: homeURL(".asdf/installs/python"), isPythonRoot: true),
             // GUI bundles live on their own page (S-036); Apple system
             // locations (/System/Applications, CoreServices) are not
             // scanned, mirroring the system-bin exclusion.
@@ -284,9 +300,19 @@ public struct FolderScanner: Sendable {
         // Cargo bins group by crate + version (S-060): one crate
         // may ship several bins, recorded in ~/.cargo/.crates2.json.
         var rustGroups: [String: ScannedApp] = [:]
+        // uv tool bins group by tool venv (S-061), recorded in
+        // ~/.local/share/uv/tools/*/uv-receipt.toml.
+        var pythonGroups: [String: ScannedApp] = [:]
+        let uvToolsByBin: [String: UvToolInfo] = folders.first(where: { $0.isUvToolRoot })
+            .map { UvTools.load(toolRoot: $0.url) } ?? [:]
+        // Python interpreter installs (S-061), canonicalized so
+        // uv's alias symlinks dedupe onto the real install.
+        let interpreterCanonical = Set(Self.pythonInterpreterDirs(folders: folders, fileManager: fileManager).map(\.path))
         let rustInstallsByBin: [String: CargoInstall] = folders.first(where: { $0.isRustBin })
             .map { CargoInstalls.load(cargoHome: $0.url.deletingLastPathComponent()) } ?? [:]
-        for folder in folders {
+        // Python roots are enumeration sources, not bin folders:
+        // their subdirectories are installs/venvs, never entries.
+        for folder in folders where !folder.isPythonRoot && !folder.isUvToolRoot {
             guard fileManager.fileExists(atPath: folder.url.path) else { continue }
             let entries: [URL]
             do {
@@ -296,7 +322,13 @@ public struct FolderScanner: Sendable {
                 continue
             }
             for entry in entries.sorted(by: { $0.lastPathComponent < $1.lastPathComponent }) {
-                guard let app = scanEntry(entry, in: folder, rustInstallsByBin: rustInstallsByBin) else { continue }
+                guard let app = scanEntry(entry, in: folder, rustInstallsByBin: rustInstallsByBin, uvToolsByBin: uvToolsByBin) else { continue }
+                // Bin links into a known Python install fold into
+                // that install's row (S-061, like brew bin links):
+                // never a duplicate Shell/Python row.
+                let probePath = app.symlinkTarget.isEmpty ? app.path : app.symlinkTarget
+                let canonicalProbe = URL(filePath: probePath).resolvingSymlinksInPath().path
+                if interpreterCanonical.contains(where: { canonicalProbe.hasPrefix($0 + "/") }) { continue }
                 if app.kind == .brew,
                    let info = BrewClassifier.classify(resolvedPath: app.symlinkTarget.isEmpty ? app.path : app.symlinkTarget) {
                     if var group = brewGroups[info.cellarPath] {
@@ -317,7 +349,7 @@ public struct FolderScanner: Sendable {
                             sourceFolder: app.sourceFolder, symlinkTarget: app.symlinkTarget)
                         brewGroups[info.cellarPath] = group
                     }
-                    onProgress?(apps.count + brewGroups.count + npmGroups.count + rustGroups.count)
+                    onProgress?(apps.count + brewGroups.count + npmGroups.count + rustGroups.count + pythonGroups.count)
                     continue
                 }
                 if app.kind == .npm || app.kind == .bun,
@@ -340,7 +372,7 @@ public struct FolderScanner: Sendable {
                             sourceFolder: app.sourceFolder, symlinkTarget: app.symlinkTarget)
                         npmGroups[key] = group
                     }
-                    onProgress?(apps.count + brewGroups.count + npmGroups.count + rustGroups.count)
+                    onProgress?(apps.count + brewGroups.count + npmGroups.count + rustGroups.count + pythonGroups.count)
                     continue
                 }
                 if app.kind == .rust, !app.formula.isEmpty {
@@ -355,12 +387,31 @@ public struct FolderScanner: Sendable {
                         group.executablePaths = [app.path]
                         rustGroups[key] = group
                     }
-                    onProgress?(apps.count + brewGroups.count + npmGroups.count + rustGroups.count)
+                    onProgress?(apps.count + brewGroups.count + npmGroups.count + rustGroups.count + pythonGroups.count)
+                    continue
+                }
+                if app.kind == .python, !app.formula.isEmpty {
+                    let key = Self.uvToolDir(forTarget: app.symlinkTarget.isEmpty ? app.path : app.symlinkTarget)
+                        ?? app.formula
+                    if var group = pythonGroups[key] {
+                        if !group.executablePaths.contains(app.path) {
+                            group.executablePaths.append(app.path)
+                            pythonGroups[key] = group
+                        }
+                    } else {
+                        var group = app
+                        group.path = key
+                        group.entryType = .packageFolder
+                        group.symlinkTarget = ""
+                        group.executablePaths = [app.path]
+                        pythonGroups[key] = group
+                    }
+                    onProgress?(apps.count + brewGroups.count + npmGroups.count + rustGroups.count + pythonGroups.count)
                     continue
                 }
                 guard seenPaths.insert(app.path).inserted else { continue }
                 apps.append(app)
-                onProgress?(apps.count + brewGroups.count + npmGroups.count + rustGroups.count)
+                onProgress?(apps.count + brewGroups.count + npmGroups.count + rustGroups.count + pythonGroups.count)
             }
         }
         for group in brewGroups.values.sorted(by: { $0.name < $1.name })
@@ -374,6 +425,25 @@ public struct FolderScanner: Sendable {
         for group in rustGroups.values.sorted(by: { $0.name < $1.name })
         where seenPaths.insert(group.path).inserted {
             apps.append(group)
+        }
+        for group in pythonGroups.values.sorted(by: { $0.name < $1.name })
+        where seenPaths.insert(group.path).inserted {
+            apps.append(group)
+        }
+        // Python interpreter installs (S-061): one row per real
+        // install under the uv/pyenv/mise/asdf roots.
+        for folder in folders where folder.isPythonRoot {
+            guard fileManager.fileExists(atPath: folder.url.path) else { continue }
+            let entries = ((try? fileManager.contentsOfDirectory(
+                at: folder.url, includingPropertiesForKeys: [.isDirectoryKey])) ?? [])
+                .sorted { $0.lastPathComponent < $1.lastPathComponent }
+            for entry in entries {
+                let canonical = entry.resolvingSymlinksInPath().standardizedFileURL
+                guard seenPaths.insert(canonical.path).inserted else { continue }
+                if let app = scanInterpreter(at: canonical, root: folder) {
+                    apps.append(app)
+                }
+            }
         }
         // brew's own package list (when reachable) completes the
         // picture: library formulae with no bin link, parsed
@@ -639,7 +709,8 @@ public struct FolderScanner: Sendable {
     // MARK: - One entry
 
     private func scanEntry(_ entry: URL, in folder: ScanFolder,
-                           rustInstallsByBin: [String: CargoInstall] = [:]) -> ScannedApp? {
+                           rustInstallsByBin: [String: CargoInstall] = [:],
+                           uvToolsByBin: [String: UvToolInfo] = [:]) -> ScannedApp? {
         let values = try? entry.resourceValues(forKeys: [.isSymbolicLinkKey, .isDirectoryKey, .isRegularFileKey])
         let isSymlink = values?.isSymbolicLink ?? false
         let isDirectory = values?.isDirectory ?? false
@@ -660,6 +731,8 @@ public struct FolderScanner: Sendable {
         let kind: AppKind
         if folder.isRustBin {
             kind = .rust
+        } else if uvToolsByBin[UvTools.canonicalBinPath(entry.path)] != nil {
+            kind = .python
         } else if folder.isSwiftBin {
             kind = .swift
         } else if folder.isApplications && isAppBundle {
@@ -728,7 +801,7 @@ public struct FolderScanner: Sendable {
                     }
                 }
             }
-        case .shell, .swift, .rust:
+        case .shell, .swift, .rust, .python:
             if isAppBundle {
                 sizeBytes = folderSize(entry)
             } else if isSymlink {
@@ -741,6 +814,16 @@ public struct FolderScanner: Sendable {
                 if entryType == .script {
                     runtimeRequirement = runtimeFromShebang(at: entry)
                 }
+            }
+            if kind == .python, let tool = uvToolsByBin[UvTools.canonicalBinPath(entry.path)] {
+                name = ItemTitle.clean(tool.toolName)
+                version = tool.version.isEmpty ? "—" : tool.version
+                formula = tool.toolName
+                summary = tool.summary
+                homepage = Self.normalizedHomepage(tool.homepage) ?? ""
+                license = tool.license
+                repositoryURL = Self.normalizedHomepage(tool.repository) ?? ""
+                sizeBytes = folderSize(tool.toolDir)
             }
             if kind == .rust, let install = rustInstallsByBin[entry.lastPathComponent] {
                 name = ItemTitle.clean(install.name)
@@ -776,6 +859,76 @@ public struct FolderScanner: Sendable {
             homepage: homepage.isEmpty && entryType == .script ? Self.scriptHomepage(at: entry) : homepage,
             license: license, repositoryURL: repositoryURL
         )
+    }
+
+    /// The canonical install directories under the Python roots
+    /// (S-061), deduped: uv keeps alias symlink dirs (e.g.
+    /// `cpython-3.15-…` -> `cpython-3.15.0-…`) that must not
+    /// become second rows. Only dirs holding a `bin/python*`
+    /// executable count as installs.
+    static func pythonInterpreterDirs(folders: [ScanFolder], fileManager: FileManager) -> [URL] {
+        var result: [URL] = []
+        var seen = Set<String>()
+        for folder in folders where folder.isPythonRoot {
+            guard let entries = try? fileManager.contentsOfDirectory(
+                at: folder.url, includingPropertiesForKeys: [.isDirectoryKey]) else { continue }
+            for entry in entries {
+                let canonical = entry.resolvingSymlinksInPath().standardizedFileURL
+                guard seen.insert(canonical.path).inserted else { continue }
+                let binDir = canonical.appending(path: "bin", directoryHint: .isDirectory)
+                let hasPython = ((try? fileManager.contentsOfDirectory(at: binDir, includingPropertiesForKeys: nil)) ?? [])
+                    .contains { $0.lastPathComponent.hasPrefix("python")
+                        && fileManager.isExecutableFile(atPath: $0.path) }
+                if hasPython { result.append(canonical) }
+            }
+        }
+        return result
+    }
+
+    /// The uv tool venv dir a bin target lives in
+    /// (`…/uv/tools/<tool>/bin/<bin>` -> `…/uv/tools/<tool>`),
+    /// or nil when the target is not a uv tool path (S-061).
+    static func uvToolDir(forTarget target: String) -> String? {
+        let components = target.split(separator: "/").map(String.init)
+        guard let uvIndex = components.firstIndex(of: "uv"),
+              uvIndex + 2 < components.count,
+              components[uvIndex + 1] == "tools" else { return nil }
+        let toolDir = components[..<(uvIndex + 3)].joined(separator: "/")
+        return toolDir.hasPrefix("/") ? toolDir : "/" + toolDir
+    }
+
+    /// One Python interpreter install as a discover-only row
+    /// (S-061): name/version from its directory, size from the
+    /// whole install tree, executables from its `bin/python*`.
+    func scanInterpreter(at canonical: URL, root: ScanFolder) -> ScannedApp? {
+        let binDir = canonical.appending(path: "bin", directoryHint: .isDirectory)
+        let binEntries = ((try? fileManager.contentsOfDirectory(at: binDir, includingPropertiesForKeys: nil)) ?? [])
+            .filter { $0.lastPathComponent.hasPrefix("python") }
+            .sorted { $0.lastPathComponent < $1.lastPathComponent }
+        guard !binEntries.isEmpty else { return nil }
+        func versionIn(_ text: String) -> String? {
+            guard let regex = try? NSRegularExpression(pattern: "(\\d+\\.\\d+(?:\\.\\d+)?)") else { return nil }
+            let range = NSRange(text.startIndex..., in: text)
+            guard let match = regex.firstMatch(in: text, range: range),
+                  let valueRange = Range(match.range(at: 1), in: text) else { return nil }
+            return String(text[valueRange])
+        }
+        let version = versionIn(canonical.lastPathComponent)
+            ?? binEntries.compactMap { versionIn($0.lastPathComponent) }.first
+            ?? "—"
+        return ScannedApp(
+            name: ItemTitle.clean("Python \(version)"),
+            kind: .python,
+            path: canonical.path,
+            sourceFolder: root.url.path,
+            entryType: .packageFolder,
+            version: version,
+            sizeBytes: folderSize(canonical),
+            isCore: CoreClassifier.isCore(name: "Python \(version)", kind: .python,
+                                          sourceFolder: root.url.path, symlinkTarget: ""),
+            summary: "",
+            homepage: "https://www.python.org",
+            executablePaths: binEntries.map(\.path))
     }
 
     /// CFBundleShortVersionString (else CFBundleVersion) from a

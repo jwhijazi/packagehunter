@@ -92,6 +92,7 @@ enum PackageAction: String, CaseIterable, Identifiable {
         case .check:
             return app.appKind == .npm || app.appKind == .bun
                 || (app.appKind == .rust && !app.formula.isEmpty)
+                || (app.appKind == .python && !app.formula.isEmpty)
         case .reveal, .copyPath, .favorite:
             return true
         case .openHomepage:
@@ -105,7 +106,8 @@ enum PackageAction: String, CaseIterable, Identifiable {
                 || model.preparingRemoveUUID == app.uuid
             return model.canRemove(app)
                 && (app.appKind == .npm || app.appKind == .bun || app.appKind == .brew || app.appKind == .swiftPackage
-                    || (app.appKind == .rust && !app.formula.isEmpty))
+                    || (app.appKind == .rust && !app.formula.isEmpty)
+                    || (app.appKind == .python && !app.formula.isEmpty))
                 && !operating
         }
     }

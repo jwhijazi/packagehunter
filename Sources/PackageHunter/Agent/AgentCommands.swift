@@ -52,7 +52,7 @@ enum AgentCommands {
 
     private static func listCommand(named name: String) -> AgentCommand {
         AgentCommand(name: name, summary: "List discovered packages.",
-                     params: [.init(name: "kind", help: "only this kind: npm, bun, rust, shell, swift, brew, app, swiftPackage"),
+                     params: [.init(name: "kind", help: "only this kind: npm, bun, rust, python, shell, swift, brew, app, swiftPackage"),
                               .init(name: "starred", kind: .boolean, help: "only starred packages"),
                               .init(name: "search", help: "only packages whose name or path contains this text"),
                               .init(name: "limit", kind: .integer, help: "at most this many (default 50)"),

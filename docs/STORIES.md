@@ -1682,6 +1682,51 @@ UX:
 - Words: Kind/page "Rust", field "Crate"
 - Access: same labels/announcements as other managed kinds
 
+## M28 — Python and uv
+
+### S-061 uv tools managed; Python interpreters explained
+As the user, tools installed with `uv tool install` appear on
+their own Python page named by tool (ruff, not its bin) with
+version, summary, and size from their uv venv — updatable
+(`uv tool upgrade`) and removable (`uv tool uninstall`)
+through uv, latest-checked against PyPI — and uv/pyenv/mise/
+asdf Python installs appear as interpreter rows with real
+sizes, so no 84 MB install hides behind a bare bin link.
+Brew Pythons stay on the Homebrew page. Interpreter
+update/remove is deferred (provider-specific surgery).
+Screens: python-light.png (APP_PYTHON_DETAIL=1: ruff)
+Depends: S-060 (managed-kind pattern), S-049 (action bar)
+Acceptance:
+- [unit] uv receipts (captured from uv 0.13.1, path + registry
+  shapes) and dist-info METADATA parse to tool/version/bins;
+  tools group by venv dir; interpreter installs dedupe by
+  canonical path (uv alias symlinks) and bin links into them
+  fold away; uv commands are exactly `tool upgrade` /
+  `tool uninstall`; PyPI `info.version` parses.
+- [self] A uv tool row routes checks to PyPI, updates via
+  `uv tool upgrade` and removes via `uv tool uninstall` (fake
+  runner), its plan lists the venv dir plus every bin; an
+  interpreter row offers no update/check/remove.
+- [manual] Verified live with a temporary local path tool and
+  the real `ruff` from PyPI (install/list/upgrade/uninstall,
+  receipt shapes captured), both uninstalled afterwards.
+- [snap] Python page lists the seeded tool and interpreter;
+  the tool detail shows Latest, bump badge, and link buttons.
+Status: done
+
+UX:
+- Flow: scan -> Python page -> uv tool: header slot checks
+  PyPI / upgrades via uv -> trash confirms
+  `uv tool uninstall <tool>`; interpreter: identify, reveal,
+  done
+- Surface: sidebar Sources gains "Python"; Kind "Python";
+  Technical Details shows Tool/Provider as applicable
+- States: path-sourced tools upgrade from their recorded
+  source like registry ones; interpreters discover-only
+- Words: Kind/page "Python", fields "Tool" / "Provider"
+- Access: same labels/announcements as other managed kinds;
+  interpreter rows read provider + version
+
 ## Later
 - S-040 Open-source release: final name and bundle ID, notarized DMG,
   README with screenshots. Preceded by a full `mac-design` audit pass

@@ -50,6 +50,13 @@ private struct CratesFixtureFetcher: RegistryFetching {
     }
 }
 
+/// A PyPI-shaped registry answer (S-061).
+private struct PyPIFixtureFetcher: RegistryFetching {
+    func registryData(package: String) async throws -> Data {
+        Data(#"{"info":{"name":"ruff","version":"0.15.0"}}"#.utf8)
+    }
+}
+
 private struct FailingFetcher: RegistryFetching {
     func registryData(package: String) async throws -> Data {
         throw VersionCheckError.offline
@@ -507,6 +514,51 @@ enum SelfTest {
                         && model.coreMessage(for: cargoProxy)
                             == "Core app — removal is disabled. Updates run through rustup.")
                 context.delete(cargoProxy)
+                try? context.save()
+            }
+
+            // uv tools route check/update/remove through uv (S-061);
+            // interpreters are discover-only.
+            model.insertScanned(ScannedApp(
+                name: "ruff", kind: .python,
+                path: "/Users/test/.local/share/uv/tools/ruff",
+                sourceFolder: "/Users/test/.local/bin", entryType: .packageFolder,
+                version: "0.14.0", formula: "ruff",
+                executablePaths: ["/Users/test/.local/bin/ruff"]))
+            model.insertScanned(ScannedApp(
+                name: "Python 3.15.0", kind: .python,
+                path: "/Users/test/.local/share/uv/python/cpython-3.15.0-macos-aarch64-none",
+                sourceFolder: "/Users/test/.local/share/uv/python", entryType: .packageFolder,
+                version: "3.15.0"))
+            if let toolApp = apps().first(where: { $0.name == "ruff" }) {
+                await model.performCheck(
+                    checker: VersionChecker(fetcher: LatestFetcher()),
+                    cratesChecker: VersionChecker(fetcher: CratesFixtureFetcher()),
+                    pypiChecker: VersionChecker(fetcher: PyPIFixtureFetcher()),
+                    onlyUUID: toolApp.uuid, force: true)
+                check("uv tool checks route to PyPI",
+                      toolApp.latestVersion == "0.15.0" && toolApp.lastCheckedAt != nil)
+                let uvBox = CommandBox()
+                let uvRunner = FakeRunner(box: uvBox, output: CommandOutput(exitCode: 0, stdout: "upgraded", stderr: ""))
+                let uvUpdated = await model.performUpdate(toolApp, runner: uvRunner, managerPath: "/fixture/bin/uv")
+                check("uv tool update runs uv tool upgrade",
+                      uvUpdated && uvBox.commands.first?.arguments == ["tool", "upgrade", "ruff"])
+                check("uv tool removal plan lists venv dir and bin",
+                      model.removalPlan(for: toolApp, among: apps())
+                        == ["/Users/test/.local/bin/ruff", "/Users/test/.local/share/uv/tools/ruff"])
+                let uvRemoved = await model.performRemove(toolApp, runner: uvRunner, managerPath: "/fixture/bin/uv",
+                                                          onSuccess: { context.delete(toolApp); try? context.save() })
+                check("uv tool removal runs uv tool uninstall and drops the row",
+                      uvRemoved && uvBox.commands.last?.arguments == ["tool", "uninstall", "ruff"]
+                        && apps().first { $0.name == "ruff" } == nil)
+            }
+            if let interpreter = apps().first(where: { $0.name == "Python 3.15.0" }) {
+                check("interpreter rows offer no update, check, or remove (S-061)",
+                      !model.canUpdate(interpreter)
+                        && !PackageAction.check.isAvailable(for: interpreter, model: model)
+                        && !PackageAction.remove.isAvailable(for: interpreter, model: model)
+                        && model.removalPlan(for: interpreter, among: apps()).isEmpty)
+                context.delete(interpreter)
                 try? context.save()
             }
 

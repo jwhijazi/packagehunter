@@ -132,6 +132,13 @@ public enum LatestVersionParser {
            let stable = crate["max_stable_version"] as? String, !stable.isEmpty {
             return stable
         }
+        // PyPI documents carry info.version (S-061).
+        if let object = try? JSONSerialization.jsonObject(with: data),
+           let document = object as? [String: Any],
+           let info = document["info"] as? [String: Any],
+           let version = info["version"] as? String, !version.isEmpty {
+            return version
+        }
         guard let document = try? JSONDecoder().decode(RegistryDocument.self, from: data) else { return nil }
         if let latest = document.distTags?["latest"], !latest.isEmpty {
             return latest
@@ -161,6 +168,26 @@ public struct CratesIoRegistryFetcher: RegistryFetching {
         var request = URLRequest(url: url)
         request.setValue("PackageHunter/1.0", forHTTPHeaderField: "User-Agent")
         let (data, response) = try await session.data(for: request)
+        guard let http = response as? HTTPURLResponse else { throw VersionCheckError.invalidResponse }
+        guard http.statusCode == 200 else { throw VersionCheckError.httpStatus(http.statusCode) }
+        return data
+    }
+}
+
+/// Fetches PyPI documents (`pypi.org/pypi/<name>/json`, S-061).
+public struct PyPIRegistryFetcher: RegistryFetching {
+    private let session: URLSession
+
+    public init(session: URLSession = .shared) {
+        self.session = session
+    }
+
+    public func registryData(package: String) async throws -> Data {
+        let escaped = package.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? package
+        guard let url = URL(string: "https://pypi.org/pypi/\(escaped)/json") else {
+            throw VersionCheckError.invalidResponse
+        }
+        let (data, response) = try await session.data(for: URLRequest(url: url))
         guard let http = response as? HTTPURLResponse else { throw VersionCheckError.invalidResponse }
         guard http.statusCode == 200 else { throw VersionCheckError.httpStatus(http.statusCode) }
         return data

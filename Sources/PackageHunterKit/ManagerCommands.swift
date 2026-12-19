@@ -386,6 +386,35 @@ public enum ManagerCommands {
         return nil
     }
 
+    /// Upgrade one uv tool to its latest version (S-061): uv
+    /// re-resolves from the recorded source (registry or path).
+    public static func uvToolUpgrade(uv: String, package: String) -> ManagerCommand {
+        ManagerCommand(executable: uv, arguments: ["tool", "upgrade", package])
+    }
+
+    /// Remove one uv tool through uv itself: its venv and
+    /// every bin it installed.
+    public static func uvToolRemove(uv: String, package: String) -> ManagerCommand {
+        ManagerCommand(executable: uv, arguments: ["tool", "uninstall", package])
+    }
+
+    /// Find the `uv` executable the same way as npm: the sibling
+    /// in the app's own bin folder first (~/.local/bin is where
+    /// uv's own installer puts it), then the default install
+    /// bin, then the fixed Homebrew prefixes. Never PATH.
+    public static func resolveUv(home: URL, sourceFolder: String) -> String? {
+        let fm = FileManager.default
+        func executable(_ path: String) -> String? {
+            fm.isExecutableFile(atPath: path) ? path : nil
+        }
+        if let sibling = executable("\(sourceFolder)/uv") { return sibling }
+        if let installed = executable(home.appending(path: ".local/bin/uv").path) { return installed }
+        for candidate in ["/opt/homebrew/bin/uv", "/usr/local/bin/uv"] {
+            if let found = executable(candidate) { return found }
+        }
+        return nil
+    }
+
     /// Pull one Swift package checkout fast-forward to its remote.
     public static func gitPullCommand(git: String, path: String) -> ManagerCommand {
         ManagerCommand(executable: git, arguments: ["-C", path, "pull", "--ff-only"])

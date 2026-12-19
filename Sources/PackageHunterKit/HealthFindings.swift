@@ -51,7 +51,8 @@ public enum HealthFindings {
             result.append(url.path)
         }
 
-        for folder in knownFolders where !folder.isSwiftBin && !folder.isRustBin {
+        for folder in knownFolders where !folder.isSwiftBin && !folder.isRustBin
+            && !folder.isPythonRoot && !folder.isUvToolRoot {
             let prefix = folder.url.deletingLastPathComponent()
             // Homebrew: <prefix>/Cellar/<formula>/<version>
             let cellar = prefix.appending(path: "Cellar", directoryHint: .isDirectory)

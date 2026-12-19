@@ -32,7 +32,7 @@ enum UpdateState: Equatable {
             return .updateAvailable(latest: app.latestVersion)
         }
         if !app.isOutdated,
-           (app.appKind == .npm || app.appKind == .bun || app.appKind == .rust || app.appKind == .brew), let checkedAt = app.lastCheckedAt {
+           (app.appKind == .npm || app.appKind == .bun || app.appKind == .rust || app.appKind == .python || app.appKind == .brew), let checkedAt = app.lastCheckedAt {
             return .upToDate(checkedAt: checkedAt)
         }
         return .unknown
@@ -287,14 +287,21 @@ struct AppDetail: View {
                             Text(app.latestVersion).textSelection(.enabled)
                         }
                     }
+                    if app.appKind == .python && app.formula.isEmpty {
+                        // Interpreter rows (S-061): the provider
+                        // whose folder holds this install.
+                        LabeledContent("Provider") {
+                            Text(pythonProvider(app.sourceFolder)).textSelection(.enabled)
+                        }
+                    }
                     // Links as labeled buttons (S-057), not raw URLs.
                     let homepageLink: String? = (!app.homepage.isEmpty
                         && !(app.appKind == .swiftPackage && app.homepage == app.repositoryURL))
                         ? app.homepage : nil
-                    let releaseLink: String? = (app.appKind == .npm || app.appKind == .bun || app.appKind == .rust)
+                    let releaseLink: String? = (app.appKind == .npm || app.appKind == .bun || app.appKind == .rust || app.appKind == .python)
                         ? FolderScanner.releaseNotesURL(repository: app.repositoryURL) : nil
                     let repositoryLink: String? = {
-                        if app.appKind == .npm || app.appKind == .bun || app.appKind == .rust {
+                        if app.appKind == .npm || app.appKind == .bun || app.appKind == .rust || app.appKind == .python {
                             return (!app.repositoryURL.isEmpty && app.repositoryURL != app.homepage
                                 && releaseLink == nil) ? app.repositoryURL : nil
                         }
@@ -485,8 +492,8 @@ struct AppDetail: View {
                                 .font(.caption)
                                 .foregroundStyle(.secondary)
                         }
-                        if (app.appKind == .brew || app.appKind == .rust) && !app.formula.isEmpty && app.formula != app.name {
-                            LabeledContent(app.appKind == .rust ? "Crate" : (app.isCask ? "Cask" : "Formula")) {
+                        if (app.appKind == .brew || app.appKind == .rust || app.appKind == .python) && !app.formula.isEmpty && app.formula != app.name {
+                            LabeledContent(app.appKind == .rust ? "Crate" : (app.appKind == .python ? "Tool" : (app.isCask ? "Cask" : "Formula"))) {
                                 Text(app.formula).textSelection(.enabled)
                             }
                         }
@@ -587,7 +594,8 @@ struct AppDetail: View {
         UpdatePrimarySlot(
             state: state,
             allowsCheck: app.appKind == .npm || app.appKind == .bun
-                || (app.appKind == .rust && !app.formula.isEmpty),
+                || (app.appKind == .rust && !app.formula.isEmpty)
+                || (app.appKind == .python && !app.formula.isEmpty),
             allowsGitUpdate: app.appKind == .swiftPackage && app.isGitRepo,
             onUpdate: { PackageAction.update.perform(for: app, model: model) },
             onCheck: { PackageAction.check.perform(for: app, model: model) },
@@ -601,7 +609,7 @@ struct AppDetail: View {
     /// rebuild from brew's installed list (Homebrew).
     private func refreshUpdateCheck(_ app: DiscoveredApp) {
         switch app.appKind {
-        case .npm, .bun, .rust:
+        case .npm, .bun, .rust, .python:
             PackageAction.check.perform(for: app, model: model)
         case .brew:
             model.scanNow()
@@ -861,6 +869,16 @@ struct AppDetail: View {
             }
             return lines.joined(separator: "\n")
         }.joined(separator: "\n\n")
+    }
+
+    /// Which tool manages a Python interpreter install, from
+    /// the root it was found under (S-061).
+    private func pythonProvider(_ sourceFolder: String) -> String {
+        if sourceFolder.contains("/.local/share/uv/") { return "uv" }
+        if sourceFolder.contains(".pyenv") { return "pyenv" }
+        if sourceFolder.contains("mise") { return "mise" }
+        if sourceFolder.contains("asdf") { return "asdf" }
+        return "—"
     }
 
     private func fieldKey(_ name: String, _ app: DiscoveredApp) -> String {
