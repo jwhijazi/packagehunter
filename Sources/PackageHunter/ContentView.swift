@@ -129,9 +129,13 @@ struct ContentView: View {
         let badgeAccent = page == .updates && count > 0
         let row = HStack(spacing: Space.sm) {
             if page == .python {
-                // No SF snake exists; the emoji is the Python mark.
+                // No SF snake exists; the emoji rendered as a
+                // template image tints with the label like the
+                // SF symbols beside it (S-061 follow-up).
                 HStack(spacing: Space.sm) {
-                    Text("🐍").accessibilityHidden(true)
+                    SnakeMark(color: .primary)
+                        .frame(width: 20, height: 20)
+                        .accessibilityHidden(true)
                     Text(page.title)
                 }
             } else {
@@ -785,6 +789,52 @@ Group {
     }
 }
 
+/// The Python mark (S-061 follow-up): SF Symbols has no snake,
+/// and the full-color emoji broke the accent system every other
+/// source icon follows — so the snake is drawn as a bold
+/// pictogram (S-curve body, head, forked tongue) and stroked
+/// in the caller's color: accent in tiles, label in the sidebar.
+struct SnakeMark: View {
+    var color: Color
+
+    var body: some View {
+        GeometryReader { geo in
+            let w = geo.size.width
+            let h = geo.size.height
+            let point: (CGFloat, CGFloat) -> CGPoint = { x, y in
+                CGPoint(x: w * x, y: h * y)
+            }
+            ZStack {
+                // Thick S-curve body: low coil rising to the head.
+                Path { path in
+                    path.move(to: point(0.10, 0.80))
+                    path.addCurve(to: point(0.60, 0.52),
+                                  control1: point(0.38, 0.92), control2: point(0.62, 0.78))
+                    path.addCurve(to: point(0.80, 0.34),
+                                  control1: point(0.58, 0.34), control2: point(0.68, 0.26))
+                }
+                .stroke(color, style: StrokeStyle(lineWidth: w * 0.21, lineCap: .round, lineJoin: .round))
+                // Head: a wider oval at the body's end, tilted up.
+                Ellipse()
+                    .fill(color)
+                    .frame(width: w * 0.26, height: h * 0.19)
+                    .rotationEffect(.degrees(-18))
+                    .position(point(0.82, 0.32)) // grid: ok
+                // Forked tongue.
+                Path { path in
+                    path.move(to: point(0.92, 0.36))
+                    path.addLine(to: point(0.98, 0.32))
+                    path.move(to: point(0.98, 0.32))
+                    path.addLine(to: point(1.0, 0.26))
+                    path.move(to: point(0.98, 0.32))
+                    path.addLine(to: point(1.0, 0.39))
+                }
+                .stroke(color, style: StrokeStyle(lineWidth: w * 0.05, lineCap: .round, lineJoin: .round))
+            }
+        }
+    }
+}
+
 /// The row's leading icon (S-044): a bundle's real icon, else the
 /// Kind's symbol in a fixed tile so rows scan by shape and color.
 struct AppIcon: View {
@@ -798,8 +848,8 @@ struct AppIcon: View {
                 .interpolation(.high)
                 .frame(width: size, height: size)
         } else if app.appKind == .python {
-            Text("🐍")
-                .font(.system(size: size * 0.62))
+            SnakeMark(color: Palette.accentText)
+                .frame(width: size * 0.82, height: size * 0.82)
                 .frame(width: size, height: size)
                 .background(Color.secondary.opacity(0.12),
                             in: RoundedRectangle(cornerRadius: Radius.sm, style: .continuous))
