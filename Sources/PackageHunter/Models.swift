@@ -414,6 +414,9 @@ struct OperationToast: Identifiable, Equatable {
 final class AppModel {
     let container: ModelContainer
     var sidebar: SidebarItem? = .all
+    /// Measured main-window width (S-064), drives toolbar tiers.
+    /// Starts at the default window size until first layout.
+    var windowWidth: CGFloat = 1100
     /// The primary selected app's stable uuid (not its
     /// PersistentIdentifier, which changes on save and would strand
     /// the selection at rescans). Assigning it selects just that app.

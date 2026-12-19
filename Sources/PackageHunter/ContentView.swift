@@ -50,6 +50,9 @@ struct ContentView: View {
             }
         }
         .animation(reduceMotion ? nil : Motion.quick, value: model.commandPalettePresented)
+        .onGeometryChange(for: CGFloat.self) { proxy in
+            proxy.size.width
+        } action: { model.windowWidth = $0 }
         // Window-level single-package confirmations (S-049), so the
         // header bar, context menus, and Package menu all present
         // them regardless of which package the detail pane shows.
@@ -248,6 +251,16 @@ struct AppList: View {
                 }
             }
         }
+    }
+
+    /// Toolbar label tier by measured window width (S-064):
+    /// full labels wide, shortened medium, icons+counts narrow.
+    private enum ToolbarTier { case wide, medium, narrow }
+
+    private var toolbarTier: ToolbarTier {
+        if model.windowWidth >= 1350 { return .wide }
+        if model.windowWidth >= 1000 { return .medium }
+        return .narrow
     }
 
     private var pending: [DiscoveredApp] {
@@ -595,26 +608,9 @@ struct AppList: View {
 
     @ToolbarContentBuilder
     private var listToolbar: some ToolbarContent {
-            ToolbarItem {
-                Button { model.checkForUpdates() } label: {
-                    Label("Check for Updates", systemImage: "arrow.down.circle")
-                        .labelStyle(.titleAndIcon)
-                }
-                .help("Ask the npm registry for the latest version of each npm app")
-                .accessibilityLabel("Check for Updates")
-                .disabled(model.isCheckingUpdates || model.isScanning)
-            }
-            ToolbarItem {
-                Button { model.requestUpdateAllConfirmation(among: apps) } label: {
-                    Label(pending.isEmpty ? "Update All" : "Update All (\(pending.count))",
-                          systemImage: "arrow.down.circle.fill")
-                        .labelStyle(.titleAndIcon)
-                }
-                .buttonStyle(.borderedProminent)
-                .help(pending.isEmpty ? "No updates available — press Check for Updates first" : "Update \(pending.count) package\(pending.count == 1 ? "" : "s")")
-                .accessibilityLabel(pending.isEmpty ? "Update All" : "Update All, \(pending.count) pending")
-                .disabled(pending.isEmpty || model.updatingUUID != nil || model.isCheckingUpdates || model.isBatchRemoving)
-            }
+            // Refresh first, then Check, then the prominent
+            // Update — labels shorten by tier (S-064) so the
+            // cluster never overlaps at any window width.
             ToolbarItem {
                 Button { model.scanNow() } label: {
                     Label("Refresh List", systemImage: "arrow.clockwise")
@@ -623,6 +619,45 @@ struct AppList: View {
                 .help("Rescan the known folders and rebuild the list (⌘R)")
                 .accessibilityLabel("Refresh List")
                 .disabled(model.isScanning)
+            }
+            ToolbarItem {
+                Button { model.checkForUpdates() } label: {
+                    switch toolbarTier {
+                    case .wide, .medium:
+                        Label("Check for Updates", systemImage: "arrow.down.circle")
+                            .labelStyle(.titleAndIcon)
+                    case .narrow:
+                        Image(systemName: "arrow.down.circle")
+                    }
+                }
+                .help("Ask the package registries for the latest version of each managed package")
+                .accessibilityLabel("Check for Updates")
+                .disabled(model.isCheckingUpdates || model.isScanning)
+            }
+            ToolbarItem {
+                Button { model.requestUpdateAllConfirmation(among: apps) } label: {
+                    switch toolbarTier {
+                    case .wide:
+                        Label(pending.isEmpty ? "Update All" : "Update All (\(pending.count))",
+                              systemImage: "arrow.down.circle.fill")
+                            .labelStyle(.titleAndIcon)
+                    case .medium:
+                        Label(pending.isEmpty ? "Update" : "Update (\(pending.count))",
+                              systemImage: "arrow.down.circle.fill")
+                            .labelStyle(.titleAndIcon)
+                    case .narrow:
+                        if pending.isEmpty {
+                            Image(systemName: "arrow.down.circle.fill")
+                        } else {
+                            Label("\(pending.count)", systemImage: "arrow.down.circle.fill")
+                                .labelStyle(.titleAndIcon)
+                        }
+                    }
+                }
+                .buttonStyle(.borderedProminent)
+                .help(pending.isEmpty ? "No updates available — press Check for Updates first" : "Update \(pending.count) package\(pending.count == 1 ? "" : "s")")
+                .accessibilityLabel(pending.isEmpty ? "Update All" : "Update All, \(pending.count) pending")
+                .disabled(pending.isEmpty || model.updatingUUID != nil || model.isCheckingUpdates || model.isBatchRemoving)
             }
     }
 

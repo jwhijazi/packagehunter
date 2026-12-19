@@ -1785,11 +1785,41 @@ UX:
 - Flow: pick accent in Settings > Appearance -> sidebar
   icons recolor at once with everything else
 - Surface: sidebar rows + Settings footer icon
-- States: selected row icon uses on-accent when its
-  highlight is the accent fill
+- States: selected row icon uses the label color on the
+  neutral sidebar highlight (the system renders it there)
 - Words: no new words
 - Access: decorative icons stay hidden from VoiceOver
   labels (row labels unchanged)
+
+## M31 — Responsive toolbar
+
+### S-064 Toolbar labels adapt to window width in three tiers
+As the user, the toolbar reads at any window size: wide gets
+[Refresh] [Check for Updates] [Update All (n)] [Search];
+medium shortens to Update (n) with a shorter search field;
+narrow collapses to [Refresh] [check icon] [downloading-count
+icon] [search icon] — never overlapping capsules.
+Screens: narrow/medium/wide window captures (760/1100/1400pt)
+Depends: S-059 (toolbar slimming)
+Acceptance:
+- [snap] At 1100pt the cluster reads Refresh, Check for
+  Updates, Update (n), Search field; at 1400pt Update All (n);
+  at 760pt icon+count forms with no overlap in either mode.
+- [self] Tier thresholds derive from the measured window
+  width stored on the model; switching tiers changes labels
+  only — actions, help, and accessibility labels are
+  identical at every tier.
+Status: done
+
+UX:
+- Flow: resize window -> toolbar relabels itself at the
+  breakpoints (>=1350 wide, >=1000 medium, below narrow)
+- Surface: window toolbar trailing cluster + search field
+- States: Update shows its pending count at every tier
+  (icon-only when none are pending, still disabled)
+- Words: "Check for Updates" (all registries, not npm-only),
+  "Update All (n)" -> "Update (n)" -> count only
+- Access: full labels in help tips and VoiceOver at all tiers
 
 ## Later
 - S-040 Open-source release: final name and bundle ID, notarized DMG,
