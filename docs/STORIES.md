@@ -1763,6 +1763,34 @@ UX:
 - Access: footer is a real button with label + help; picker
   is a labeled segmented control
 
+## M30 — One accent everywhere
+
+### S-063 Sidebar icons follow the chosen accent
+As the user, every sidebar icon — Sources pages, Library,
+and the Settings footer — renders in the accent color I
+picked in Settings > Appearance, instead of the Mac's system
+blue, so the whole window reads as one themed app.
+Screens: all-light.png with APP_ACCENT=mint
+Depends: accent picker (ThemeStore), S-045 (sidebar)
+Acceptance:
+- [snap] With APP_ACCENT=mint, sidebar icons render mint in
+  light and dark (not system blue); the selected row's icon
+  stays legible on its highlight; titles remain aligned in
+  one column; the snake mark follows suit.
+- [snap] With the default system accent, sidebar icons match
+  the Mac accent as before.
+Status: done
+
+UX:
+- Flow: pick accent in Settings > Appearance -> sidebar
+  icons recolor at once with everything else
+- Surface: sidebar rows + Settings footer icon
+- States: selected row icon uses on-accent when its
+  highlight is the accent fill
+- Words: no new words
+- Access: decorative icons stay hidden from VoiceOver
+  labels (row labels unchanged)
+
 ## Later
 - S-040 Open-source release: final name and bundle ID, notarized DMG,
   README with screenshots. Preceded by a full `mac-design` audit pass

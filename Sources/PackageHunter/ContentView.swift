@@ -107,7 +107,11 @@ struct ContentView: View {
     private var settingsFooter: some View {
         Button { openSettings() } label: {
             HStack(spacing: Space.sm) {
-                Label("Settings", systemImage: "gearshape")
+                Image(systemName: "gearshape")
+                    .foregroundStyle(Palette.accentText)
+                    .frame(width: Space.xl, alignment: .center)
+                    .accessibilityHidden(true)
+                Text("Settings")
                 Spacer(minLength: Space.sm)
                 Text("⌘,")
                     .font(.caption)
@@ -127,20 +131,27 @@ struct ContentView: View {
         let count = model.pageCount(page, among: apps)
         // The Updates badge draws the eye only when there is work (S-045).
         let badgeAccent = page == .updates && count > 0
+        // Sidebar icons explicitly take the chosen accent
+        // (S-063): the sidebar's own Label styling forces the
+        // Mac's system blue and ignores the app tint. The icon
+        // column is fixed-width so titles stay aligned.
+        // Selected rows sit on the sidebar's neutral highlight,
+        // so their icon takes the label color; unselected rows
+        // carry the chosen accent.
+        let iconColor = model.sidebar == page ? Color.primary : Palette.accentText
         let row = HStack(spacing: Space.sm) {
             if page == .python {
-                // No SF snake exists; the emoji rendered as a
-                // template image tints with the label like the
-                // SF symbols beside it (S-061 follow-up).
-                HStack(spacing: Space.sm) {
-                    SnakeMark(color: .primary)
-                        .frame(width: 20, height: 20)
-                        .accessibilityHidden(true)
-                    Text(page.title)
-                }
+                // No SF snake exists; the drawn mark is the Python glyph.
+                SnakeMark(color: iconColor)
+                    .frame(width: Space.xl, height: Space.xl)
+                    .accessibilityHidden(true)
             } else {
-                Label(page.title, systemImage: page.symbol)
+                Image(systemName: page.symbol)
+                    .foregroundStyle(iconColor)
+                    .frame(width: Space.xl, alignment: .center)
+                    .accessibilityHidden(true)
             }
+            Text(page.title)
             Spacer(minLength: Space.sm)
             Text("\(count)")
                 .font(.caption)
