@@ -16,6 +16,10 @@
 </p>
 
 <p align="center">
+  <a href="https://ko-fi.com/jwhijazi"><img src="https://storage.ko-fi.com/cdn/kofi2.png?v=3" height="36" alt="Buy Me a Coffee at ko-fi.com"></a>
+</p>
+
+<p align="center">
   <img src="docs/images/hero.png" width="900" alt="PackageHunter window showing every discovered package">
 </p>
 
@@ -124,6 +128,16 @@ The release DMG is built for Apple silicon. On Intel (and for the latest code), 
 
 **What if I have two `node`s / two `npm`s?**
 That’s normal (e.g. fnm vs. Homebrew) — PackageHunter keeps them as separate installs and explains the difference, including which Node runs a given package.
+
+## ❤️ Support PackageHunter
+
+PackageHunter is free, open source (MIT), and built in spare time. If it saved you time — or helped you safely update or remove something you were afraid to touch — you can support development with a coffee:
+
+<p align="center">
+  <a href="https://ko-fi.com/jwhijazi"><img src="https://storage.ko-fi.com/cdn/kofi2.png?v=3" height="36" alt="Buy Me a Coffee at ko-fi.com"></a>
+</p>
+
+Support is always optional and never unlocks features: every version stays free and fully open source. It helps keep the project independent — and brings notarized builds one step closer. Thank you!
 
 ## 🗺️ Roadmap
 
