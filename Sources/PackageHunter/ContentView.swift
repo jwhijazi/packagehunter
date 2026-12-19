@@ -85,16 +85,41 @@ struct ContentView: View {
 
     private var sidebar: some View {
         @Bindable var model = model
-        return List(selection: $model.sidebar) {
-            ForEach(SidebarSection.allCases, id: \.self) { section in
-                Section(section.rawValue) {
-                    ForEach(SidebarItem.allCases.filter { $0.section == section }) { page in
-                        sidebarRow(page)
+        return VStack(spacing: 0) {
+            List(selection: $model.sidebar) {
+                ForEach(SidebarSection.allCases, id: \.self) { section in
+                    Section(section.rawValue) {
+                        ForEach(SidebarItem.allCases.filter { $0.section == section }) { page in
+                            sidebarRow(page)
+                        }
                     }
                 }
             }
+            Divider()
+            settingsFooter
         }
         .navigationSplitViewColumnWidth(min: 180, ideal: 212)
+    }
+
+    /// The always-visible Settings entry (S-062): pinned under
+    /// the sidebar list (below Storage) on every page, so the
+    /// way into Settings never depends on finding ⌘,.
+    private var settingsFooter: some View {
+        Button { openSettings() } label: {
+            HStack(spacing: Space.sm) {
+                Label("Settings", systemImage: "gearshape")
+                Spacer(minLength: Space.sm)
+                Text("⌘,")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+            .padding(.horizontal, Space.lg)
+            .padding(.vertical, Space.sm)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .help("Open Settings (⌘,)")
+        .accessibilityLabel("Open Settings")
     }
 
     @ViewBuilder

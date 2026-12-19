@@ -1,11 +1,21 @@
 import SwiftUI
 
-/// Settings > Appearance: the accent color. Light and dark mode follow the Mac.
+/// Settings > Appearance: the light/dark mode and the accent color.
 struct AppearanceSettings: View {
     @Bindable private var store = ThemeStore.shared
 
     var body: some View {
         Section {
+            LabeledContent("Appearance") {
+                Picker("Appearance", selection: $store.appearanceMode) {
+                    ForEach(AppAppearanceMode.allCases) { mode in
+                        Text(mode.label).tag(mode)
+                    }
+                }
+                .pickerStyle(.segmented)
+                .labelsHidden()
+                .accessibilityLabel("Appearance")
+            }
             AccentPreview()
                 .padding(.vertical, Space.xs)
             LabeledContent("Accent color") {

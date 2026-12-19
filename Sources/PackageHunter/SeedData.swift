@@ -258,6 +258,10 @@ enum SeedData {
         if ProcessInfo.processInfo.environment["APP_CORE_DETAIL"] == "1" {
             model.selection = inserted.first { $0.name == "git" && $0.appKind == .brew }?.uuid
         }
+        // Snapshot-only Settings tab (S-062 manual capture).
+        if ProcessInfo.processInfo.environment["APP_SETTINGS_TAB"] == "appearance" {
+            model.settingsTab = .appearance
+        }
         // Snapshot-only Python detail (S-061): the seeded uv tool.
         if ProcessInfo.processInfo.environment["APP_PYTHON_DETAIL"] == "1" {
             model.selection = inserted.first { $0.name == "ruff" }?.uuid

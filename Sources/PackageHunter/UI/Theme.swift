@@ -3,8 +3,8 @@ import Observation
 import SwiftUI
 
 /// One accent color in three shades. Everything else is Apple's look.
-/// People pick the accent in Settings > Appearance (AppearanceSettings.swift).
-/// Light and dark mode follow the Mac: there is no app-specific mode setting.
+/// People pick the accent and the light/dark mode in Settings >
+/// Appearance (AppearanceSettings.swift).
 ///   APP_ACCENT=mint PackageHunter     run with another accent, to compare
 struct Theme: Identifiable, Hashable {
     struct Shades: Hashable {
@@ -45,6 +45,31 @@ struct Theme: Identifiable, Hashable {
     ]
 }
 
+/// The app's light/dark mode (S-062): follow the Mac, or pin
+/// light or dark regardless of it.
+enum AppAppearanceMode: String, CaseIterable, Identifiable {
+    case system, light, dark
+
+    var id: String { rawValue }
+
+    var label: String {
+        switch self {
+        case .system: "System"
+        case .light: "Light"
+        case .dark: "Dark"
+        }
+    }
+
+    /// nil follows the Mac.
+    var colorScheme: ColorScheme? {
+        switch self {
+        case .system: nil
+        case .light: .light
+        case .dark: .dark
+        }
+    }
+}
+
 /// The chosen accent, saved in UserDefaults. Views that read `theme` redraw
 /// when it changes.
 @Observable
@@ -65,6 +90,11 @@ final class ThemeStore {
         didSet { UserDefaults.standard.set(themeID, forKey: "appearance.accent") }
     }
 
+    /// The chosen light/dark mode, saved in UserDefaults (S-062).
+    var appearanceMode: AppAppearanceMode {
+        didSet { UserDefaults.standard.set(appearanceMode.rawValue, forKey: "appearance.mode") }
+    }
+
     /// True while the Mac's accent is Multicolor.
     private(set) var macIsMulticolor = ThemeStore.readMulticolor()
 
@@ -79,6 +109,10 @@ final class ThemeStore {
     private init() {
         themeID = ProcessInfo.processInfo.environment["APP_ACCENT"]
             ?? UserDefaults.standard.string(forKey: "appearance.accent") ?? Self.defaultID
+        appearanceMode = ProcessInfo.processInfo.environment["APP_APPEARANCE"]
+            .flatMap(AppAppearanceMode.init(rawValue:))
+            ?? UserDefaults.standard.string(forKey: "appearance.mode")
+                .flatMap(AppAppearanceMode.init(rawValue:)) ?? .system
         NotificationCenter.default.addObserver(forName: NSColor.systemColorsDidChangeNotification,
                                                object: nil, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated { self?.macIsMulticolor = ThemeStore.readMulticolor() }
@@ -109,7 +143,14 @@ private struct Themed: ViewModifier {
     private var store = ThemeStore.shared
 
     func body(content: Content) -> some View {
-        content.tint(store.theme.tint)
+        // Snapshot mode drives light/dark itself (NSApp.appearance
+        // per capture), so the saved preference must not fight it.
+        if ProcessInfo.processInfo.environment["APP_SNAPSHOT"] != nil {
+            content.tint(store.theme.tint)
+        } else {
+            content.tint(store.theme.tint)
+                .preferredColorScheme(store.appearanceMode.colorScheme)
+        }
     }
 }
 

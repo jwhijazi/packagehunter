@@ -670,6 +670,16 @@ enum SelfTest {
                                               nodeVersion: "22.22.3") == true
                         && NodeRuntime.satisfies(requirement: "node ^18.18.0 || ^20.9.0 || >=21.1.0",
                                                    nodeVersion: "19.0.0") == false)
+                // Appearance mode persists and maps schemes (S-062);
+                // restore the person's own choice afterward.
+                let priorMode = ThemeStore.shared.appearanceMode
+                ThemeStore.shared.appearanceMode = .dark
+                check("appearance mode persists and maps color schemes",
+                      UserDefaults.standard.string(forKey: "appearance.mode") == "dark"
+                        && ThemeStore.shared.appearanceMode.colorScheme == .dark
+                        && AppAppearanceMode.light.colorScheme == .light
+                        && AppAppearanceMode.system.colorScheme == nil)
+                ThemeStore.shared.appearanceMode = priorMode
                 check("a populated store opens from cache; only an empty store scans on launch",
                       !ScanPolicy.shouldScanOnLaunch(existingCount: 120, hasScannedThisLaunch: false)
                         && ScanPolicy.shouldScanOnLaunch(existingCount: 0, hasScannedThisLaunch: false))

@@ -1727,6 +1727,42 @@ UX:
 - Access: same labels/announcements as other managed kinds;
   interpreter rows read provider + version
 
+## M29 — Settings entry point and appearance mode
+
+### S-062 Sidebar Settings link; System/Light/Dark appearance
+As the user, I can always reach Settings from a link pinned
+at the bottom of the sidebar (under Storage, with its ⌘,
+shortcut shown), and in Settings > Appearance I can choose
+System, Light, or Dark — applied immediately and remembered
+across launches.
+Screens: all-light.png (sidebar footer), settings-appearance-light.png
+Depends: S-045 (sidebar), accent picker (Settings > Appearance)
+Acceptance:
+- [self] The appearance mode persists in UserDefaults and maps
+  System->nil / Light->.light / Dark->.dark color schemes.
+- [snap] The Settings footer row is pinned below the sidebar
+  list on every page (light and dark); Settings > Appearance
+  shows the segmented System/Light/Dark picker above the
+  accent picker; snapshot light/dark captures still render
+  per-mode scenes.
+- [manual] Choosing Dark flips the running window at once;
+  choosing System resumes following the Mac. Footer click
+  opens the Settings window.
+Status: done
+
+UX:
+- Flow: sidebar bottom -> Settings -> Appearance -> pick
+  mode -> every window restyles immediately, no relaunch
+- Surface: sidebar footer (pinned under the list, divider
+  above it); Settings > Appearance first row
+- States: System = follow macOS (the previous behaviour and
+  the default); snapshot mode ignores the preference so
+  captures stay per-mode
+- Words: "Settings" footer with ⌘, hint; picker "System /
+  Light / Dark"
+- Access: footer is a real button with label + help; picker
+  is a labeled segmented control
+
 ## Later
 - S-040 Open-source release: final name and bundle ID, notarized DMG,
   README with screenshots. Preceded by a full `mac-design` audit pass
