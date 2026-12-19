@@ -173,7 +173,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     private func makePanel(model: AppModel) -> QuickSearchPanel {
-        let hosting = NSHostingController(rootView: QuickSearchView().environment(model).modelContainer(model.container))
+        let hosting = NSHostingController(rootView: QuickSearchView().environment(model).modelContainer(model.container).themed())
         hosting.sizingOptions = [.preferredContentSize]
         let panel = QuickSearchPanel(
             contentRect: NSRect(x: 0, y: 0, width: 360, height: 420),
