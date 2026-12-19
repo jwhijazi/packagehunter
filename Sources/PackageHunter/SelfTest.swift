@@ -654,7 +654,7 @@ enum SelfTest {
                         && !PackageAction.openHomepage.isAvailable(for: stateApp, model: model))
                 check("row context menu offers exactly the applicable actions",
                       PackageAction.contextActions(for: stateApp, model: model)
-                        == [.update, .favorite, .reveal, .copyPath, .remove])
+                        == [.update, .askAI, .favorite, .reveal, .copyPath, .remove])
                 stateApp.isCore = true
                 stateApp.homepage = "https://example.com/state-a"
                 try? context.save()
@@ -662,7 +662,25 @@ enum SelfTest {
                       !PackageAction.remove.isAvailable(for: stateApp, model: model)
                         && PackageAction.openHomepage.isAvailable(for: stateApp, model: model)
                         && PackageAction.contextActions(for: stateApp, model: model)
-                            == [.update, .favorite, .reveal, .copyPath, .openHomepage])
+                            == [.update, .askAI, .favorite, .reveal, .copyPath, .openHomepage])
+                // Ask AI grounding (S-066): context built from app data,
+                // home redacted, Core clamped, tools read-only.
+                let aiContext = model.packageContext(for: stateApp, among: apps())
+                let aiClamped = AIVerdictClamp.apply(
+                    AIVerdict(verdict: .safeToRemove, suggestedAction: .remove), context: aiContext)
+                let toolReply = AppModel.executeAITool(
+                    AIToolCall(id: "t1", name: "get_dependents", arguments: "{}"),
+                    context: aiContext, releaseNotes: nil)
+                check("ask ai context is grounded, home-redacted, and core-clamped",
+                      aiContext.name == "state-a" && aiContext.isCore
+                        && !aiContext.jsonText.contains("/Users/")
+                        && aiClamped.verdict == .keep && aiClamped.suggestedAction == .none
+                        && toolReply.hasPrefix("["))
+                check("ask ai action is available and offers only the five read-only tools",
+                      PackageAction.askAI.isAvailable(for: stateApp, model: model)
+                        && Set(AIToolDefinition.readOnlyTools.map(\.name))
+                            == ["get_package_info", "get_dependents", "get_dependencies",
+                                "get_release_notes", "list_duplicates"])
                 check("an outdated row's bump is classified for its badge (S-056)",
                       VersionBump.between(installed: "1.0.0", latest: "2.0.0") == .major)
                 check("engines ranges evaluate against a node version (S-057)",

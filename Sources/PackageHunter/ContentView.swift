@@ -656,6 +656,15 @@ struct AppList: View {
                 .accessibilityLabel(pending.isEmpty ? "Update All" : "Update All, \(pending.count) pending")
                 .disabled(pending.isEmpty || model.updatingUUID != nil || model.isCheckingUpdates || model.isBatchRemoving)
             }
+            ToolbarItem {
+                Button { model.toggleAskAI() } label: {
+                    Image(systemName: "sparkles")
+                }
+                .foregroundStyle(model.aiInspectorPresented ? Palette.accentText : Color.primary)
+                .help("Ask AI (⌥⌘I)")
+                .accessibilityLabel("Ask AI")
+                .disabled(model.selection == nil)
+            }
     }
 
 

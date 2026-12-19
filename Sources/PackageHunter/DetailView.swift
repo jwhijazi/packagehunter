@@ -183,6 +183,7 @@ struct AppDetail: View {
 
     var body: some View {
         let selectedApps = model.selectedApps(among: apps)
+        return Group {
         if selectedApps.count > 1 {
             batchDetail(selectedApps)
         } else if let app = apps.first(where: { $0.uuid == model.selection }) {
@@ -515,6 +516,29 @@ struct AppDetail: View {
         } else {
             ContentUnavailableView("No Selection", systemImage: "sidebar.right")
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+        }
+        // Ask AI (S-066): trailing inspector on wide windows,
+        // the same pane as a sheet when the window is too narrow
+        // for sidebar + list + detail + inspector.
+        .inspector(isPresented: Binding(
+            get: { model.aiInspectorPresented && model.windowWidth >= 1180 },
+            set: { presented in
+                if presented { model.aiInspectorPresented = true }
+                else if model.windowWidth >= 1180 { model.aiInspectorPresented = false }
+            })) {
+            AskAIPane()
+        }
+        .inspectorColumnWidth(min: 300, ideal: 340, max: 480)
+        .sheet(isPresented: Binding(
+            get: { model.aiInspectorPresented && model.windowWidth < 1180 },
+            set: { presented in
+                if presented { model.aiInspectorPresented = true }
+                else if model.windowWidth < 1180 { model.aiInspectorPresented = false }
+            })) {
+            AskAIPane()
+                .frame(minWidth: 340, idealWidth: 380, maxWidth: 480, minHeight: 480, idealHeight: 620)
+                .noInitialFocus()
         }
     }
 

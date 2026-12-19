@@ -561,6 +561,34 @@ final class AppModel {
     /// The ⌘K command palette overlay (S-048).
     var commandPalettePresented = false
 
+    // MARK: - Ask AI (S-066)
+
+    /// The trailing-inspector Ask AI pane (or its narrow-window
+    /// sheet); toggled by ⌥⌘I, the toolbar sparkles, and menus.
+    var aiInspectorPresented = false
+    /// Ask AI is off until the user enables it in Settings › AI.
+    var aiEnabled: Bool = UserDefaults.standard.object(forKey: "ai.enabled") as? Bool ?? false {
+        didSet { UserDefaults.standard.set(aiEnabled, forKey: "ai.enabled") }
+    }
+    var aiProviderKind: AIProviderKind = AIProviderKind(rawValue: UserDefaults.standard.string(forKey: "ai.provider") ?? "") ?? .apple {
+        didSet { UserDefaults.standard.set(aiProviderKind.rawValue, forKey: "ai.provider") }
+    }
+    /// Per-provider model overrides; empty means the kind's default.
+    var aiModels: [String: String] = (UserDefaults.standard.data(forKey: "ai.models")
+        .flatMap { try? JSONDecoder().decode([String: String].self, from: $0) }) ?? [:] {
+        didSet {
+            if let data = try? JSONEncoder().encode(aiModels) {
+                UserDefaults.standard.set(data, forKey: "ai.models")
+            }
+        }
+    }
+    /// Base URL for a custom OpenAI-compatible provider.
+    var aiCustomBaseURL: String = UserDefaults.standard.string(forKey: "ai.customBaseURL") ?? "" {
+        didSet { UserDefaults.standard.set(aiCustomBaseURL, forKey: "ai.customBaseURL") }
+    }
+    /// Threads, streaming state, and the typed-answer cache.
+    var askAI = AskAIController()
+
     func requestSearchFocus() {
         searchFocusRequest += 1
     }

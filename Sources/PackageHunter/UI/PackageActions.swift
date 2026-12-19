@@ -14,13 +14,14 @@ enum PackageAction: String, CaseIterable, Identifiable {
     case openHomepage
     case pin
     case favorite
+    case askAI
     case remove
 
     var id: String { rawValue }
 
     /// Actions shown in the overflow (…) menu, in order.
     static var overflowActions: [PackageAction] {
-        [.copyPath, .openHomepage, .pin, .favorite]
+        [.askAI, .copyPath, .openHomepage, .pin, .favorite]
     }
 
     func title(for app: DiscoveredApp) -> String {
@@ -42,6 +43,8 @@ enum PackageAction: String, CaseIterable, Identifiable {
             return app.isPinned ? "Unpin" : "Pin"
         case .favorite:
             return app.isStarred ? "Remove from Favorites" : "Add to Favorites"
+        case .askAI:
+            return "Ask AI"
         case .remove:
             return "Remove…"
         }
@@ -56,6 +59,7 @@ enum PackageAction: String, CaseIterable, Identifiable {
         case .openHomepage: "safari"
         case .pin: app.isPinned ? "pin.slash" : "pin"
         case .favorite: app.isStarred ? "star.fill" : "star"
+        case .askAI: "sparkles"
         case .remove: "trash"
         }
     }
@@ -80,6 +84,8 @@ enum PackageAction: String, CaseIterable, Identifiable {
                 : "Hold \(app.formula) at version \(app.version)"
         case .favorite:
             return app.isStarred ? "Remove from Favorites" : "Add to Favorites"
+        case .askAI:
+            return "Ask AI about \(app.name) (⌥⌘I)"
         case .remove:
             return "Remove \(app.name)… (⌘⌫)"
         }
@@ -93,7 +99,7 @@ enum PackageAction: String, CaseIterable, Identifiable {
             return app.appKind == .npm || app.appKind == .bun
                 || (app.appKind == .rust && !app.formula.isEmpty)
                 || (app.appKind == .python && !app.formula.isEmpty)
-        case .reveal, .copyPath, .favorite:
+        case .reveal, .copyPath, .favorite, .askAI:
             return true
         case .openHomepage:
             return app.homepageURL != nil
@@ -128,6 +134,8 @@ enum PackageAction: String, CaseIterable, Identifiable {
             model.togglePin(app)
         case .favorite:
             model.toggleFavorite(app)
+        case .askAI:
+            model.presentAskAI(for: app)
         case .remove:
             model.requestRemoveConfirmation(app)
         }
@@ -173,6 +181,7 @@ enum PackageAction: String, CaseIterable, Identifiable {
     static func contextActions(for app: DiscoveredApp, model: AppModel) -> [PackageAction] {
         var result: [PackageAction] = []
         if PackageAction.update.isAvailable(for: app, model: model) { result.append(.update) }
+        result.append(.askAI)
         result.append(.favorite)
         result.append(.reveal)
         result.append(.copyPath)

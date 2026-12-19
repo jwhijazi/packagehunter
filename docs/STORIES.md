@@ -1840,6 +1840,44 @@ Acceptance:
   count still distinguish it; disabled (no pending) dims.
 Status: done
 
+## M33 — Ask AI assistant
+
+### S-066 Ask AI: grounded explanations in a trailing inspector
+As the user, I can ask about the selected package from a
+trailing inspector (sparkles toolbar item, overflow/context
+menus, Option-Command-I) and get answers grounded in what
+PackageHunter already knows: what it does, whether removing
+it is safe, and whether updating is worthwhile. The AI
+explains; the app decides — verdicts are clamped in code
+(Core items and packages with dependents can never be
+"safe to remove", incomplete context becomes "unsure"), and
+suggested actions only press the existing Update/Remove
+buttons with their confirmations. One persisted thread per
+package; typed answers cached per version + dependents.
+Providers: Apple Intelligence on-device, OpenAI, Anthropic,
+OpenRouter, Grok, Mistral, Gemini, Ollama, LM Studio, and
+custom OpenAI-compatible endpoints, keys in the Keychain,
+feature off by default (Settings > AI). Narrow windows get
+the same pane as a sheet instead of squeezed columns.
+Screens: inspector empty thread (chips), streaming, verdict
+card, error states, narrow sheet; Settings > AI tab
+Depends: S-049 (PackageAction), S-064 (window tiers)
+Acceptance:
+- [test] PackageContext redacts /Users/<name> to ~ in every
+  field and its JSON; the verdict clamp keeps Core and
+  depended-on packages at keep and incomplete data at
+  unsure; untrusted text is delimited with an explicit
+  ignore-instructions rule (17 Kit tests).
+- [self] Context for a Core row clamps safe_to_remove to
+  keep/none; the action offers only the five read-only
+  tools (113 app checks).
+- [live] Toolbar sparkles opens/closes the inspector at
+  1292pt with header, What's shared, context chips, and
+  input; Package menu Ask AI (⌥⌘I registered, shown in the
+  menu) toggles it too. Synthetic keystrokes do not reach
+  menu shortcuts in this automation environment.
+Status: done
+
 ## Later
 - S-040 Open-source release: final name and bundle ID, notarized DMG,
   README with screenshots. Preceded by a full `mac-design` audit pass

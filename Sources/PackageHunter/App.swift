@@ -48,6 +48,8 @@ struct PackageHunterApp: App {
                         PackageAction.check.perform(for: app, model: model)
                     }
                     .disabled(!PackageAction.check.isAvailable(for: app, model: model))
+                    Button(PackageAction.askAI.title(for: app)) { model.toggleAskAI() }
+                    .keyboardShortcut("i", modifiers: [.option, .command])
                     Button(PackageAction.reveal.title(for: app)) {
                         PackageAction.reveal.perform(for: app, model: model)
                     }
