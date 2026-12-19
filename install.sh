@@ -17,7 +17,7 @@ if [[ -z "$url" ]]; then
 fi
 
 tmp=$(mktemp -d)
-cleanup() { hdiutil detach "$tmp/mnt" >/dev/null 2>&1 || true; rm -rf "$tmp"; }
+cleanup() { hdiutil detach "$tmp/mnt" >/dev/null 2>/dev/null 2>&1 || true; rm -rf "$tmp"; }
 trap cleanup EXIT
 
 echo "Downloading $url"
@@ -25,11 +25,11 @@ curl -fL "$url" -o "$tmp/app.dmg"
 
 echo "Installing $APP to $DEST"
 mkdir -p "$DEST" "$tmp/mnt"
-hdiutil attach -nobrowse -readonly "$tmp/app.dmg" -mountpoint "$tmp/mnt" >/dev/null
+hdiutil attach -nobrowse -readonly "$tmp/app.dmg" -mountpoint "$tmp/mnt" >/dev/null 2>/dev/null
 pkill -x "$APP" 2>/dev/null || true
 rm -rf "$DEST/$APP.app"
 cp -R "$tmp/mnt/$APP.app" "$DEST/$APP.app"
-hdiutil detach "$tmp/mnt" >/dev/null
+hdiutil detach "$tmp/mnt" >/dev/null 2>/dev/null
 
 # Ad-hoc signed, not yet notarized: Gatekeeper would quarantine a
 # downloaded copy, so clear that flag for this local install.
@@ -38,5 +38,5 @@ xattr -dr com.apple.quarantine "$DEST/$APP.app" 2>/dev/null || true
 mkdir -p "$HOME/.local/bin"
 ln -sf "$DEST/$APP.app/Contents/MacOS/$APP" "$HOME/.local/bin/packagehunter"
 
-echo "Installed. Launching $APP…"
+echo "Installed. Launching ${APP}..."
 open "$DEST/$APP.app"
