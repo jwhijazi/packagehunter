@@ -8,7 +8,7 @@ app=~/Applications/PackageHunter.app/Contents/MacOS/PackageHunter
 store=/tmp/PackageHunter-test.store
 shots=/tmp/PackageHunter-shots
 # A crashed run leaves saved window state, and the next launch would wait on a "reopen windows?" alert.
-rm -rf ~/Library/Saved\ Application\ State/com.jalal.packagehunter.savedState
+rm -rf ~/Library/Saved\ Application\ State/com.jwhijazi.packagehunter.savedState
 # Seed data only fills an empty store, so start from nothing.
 rm -f $store $store-shm $store-wal
 rm -rf $shots

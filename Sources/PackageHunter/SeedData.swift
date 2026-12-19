@@ -270,6 +270,29 @@ enum SeedData {
         if ProcessInfo.processInfo.environment["APP_RUST_DETAIL"] == "1" {
             model.selection = inserted.first { $0.name == "ripgrep" }?.uuid
         }
+        // Snapshot-only Ask AI thread (S-066/S-040): eslint with a
+        // clamped update verdict, panel open (APP_ASKAI=1).
+        if ProcessInfo.processInfo.environment["APP_ASKAI"] == "1",
+           let askApp = inserted.first(where: { $0.name == "eslint" }) {
+            model.aiEnabled = true
+            model.selection = askApp.uuid
+            let key = AskAIController.threadKey(for: askApp)
+            model.askAI.append(AskAIController.Entry(isUser: true, text: "Should I update?", questionType: "update"), threadKey: key)
+            model.askAI.append(AskAIController.Entry(
+                isUser: false,
+                text: "Based on what PackageHunter knows, updating is worthwhile.",
+                verdict: AIVerdict(
+                    verdict: .updateRecommended,
+                    whatItDoes: "ESLint lints JavaScript and TypeScript, catching problems before they ship.",
+                    usedBy: [],
+                    ifRemoved: "",
+                    suggestedAction: .update,
+                    confidence: 0.92,
+                    sources: ["https://github.com/eslint/eslint/releases"],
+                    followUps: ["What changed in the latest version?", "Is it safe to remove?"]),
+                questionType: "update"), threadKey: key)
+            model.aiInspectorPresented = true
+        }
         // Snapshot-only no-dependencies detail (S-058): backup.py
         // has neither Depends On nor Used By content.
         if ProcessInfo.processInfo.environment["APP_NO_DEPS_DETAIL"] == "1" {

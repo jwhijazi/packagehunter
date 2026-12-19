@@ -1894,11 +1894,33 @@ Acceptance:
   default); the narrow-window sheet is unaffected.
 Status: done
 
+## M34 — Release
+
+### S-040 Open-source 1.0 release
+As the user, I can download PackageHunter from GitHub (DMG or a
+one-line shell installer), read a README that shows everything
+it manages and why it's safe, and build it from source under MIT.
+Settled decisions: name PackageHunter, bundle ID
+com.jwhijazi.packagehunter, version 1.0.0, ad-hoc signed for now
+(Gatekeeper first-launch steps documented; notarization needs a
+paid Developer ID and changes nothing in the app). The design
+audit for this milestone happened incrementally — every page was
+snapshot-checked in light and dark as it was built.
+Acceptance:
+- [release] DMG built by tools/release.sh (ad-hoc codesign
+  verified, hdiutil verify VALID, SHA-256 published) attached
+  to GitHub Release v1.0.0 at jwhijazi/packagehunter.
+- [live] install.sh fetched from raw GitHub installs the app,
+  clears quarantine, links the CLI, and launches it.
+- [repo] README.md with screenshots (hero, Ask AI, updates,
+  storage), feature matrix, safety model, install paths, FAQ;
+  LICENSE (MIT, jwhijazi); CHANGELOG.md 1.0.0 entry.
+Status: done
+
 ## Later
-- S-040 Open-source release: final name and bundle ID, notarized DMG,
-  README with screenshots. Preceded by a full `mac-design` audit pass
-  over every page in light and dark (the postponed design milestone);
-  the icon and brand accent from the earlier design pass stay.
+
+- Notarized builds once a paid Apple Developer account exists;
+  optional Homebrew cask tap.
 
 ## Dropped
 

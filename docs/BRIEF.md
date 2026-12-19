@@ -6,7 +6,7 @@ understand, search, and maintain everything actually installed: its size,
 version, location, and dependencies, with updates checked and npm packages
 removed or updated in one click.
 
-Placeholder bundle ID: `com.jalal.packagehunter`, chosen only because
+Bundle ID: `com.jwhijazi.packagehunter` (settled for the 1.0 release), chosen because
 the template requires one; confirm or replace it (and the candidate name)
 before the open-source DMG release.
 

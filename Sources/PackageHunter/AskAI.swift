@@ -14,7 +14,7 @@ import Security
 // MARK: - API keys (Keychain, one per provider)
 
 enum AIKeychain {
-    private static let service = "com.jalal.packagehunter.ai"
+    private static let service = "com.jwhijazi.packagehunter.ai"
 
     static func key(for kind: AIProviderKind) -> String? {
         let query: [String: Any] = [

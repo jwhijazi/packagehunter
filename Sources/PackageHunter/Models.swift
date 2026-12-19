@@ -568,10 +568,10 @@ final class AppModel {
     var aiInspectorPresented = false
     /// Ask AI is off until the user enables it in Settings › AI.
     var aiEnabled: Bool = UserDefaults.standard.object(forKey: "ai.enabled") as? Bool ?? false {
-        didSet { UserDefaults.standard.set(aiEnabled, forKey: "ai.enabled") }
+        didSet { if !Store.isOverridden { UserDefaults.standard.set(aiEnabled, forKey: "ai.enabled") } }
     }
     var aiProviderKind: AIProviderKind = AIProviderKind(rawValue: UserDefaults.standard.string(forKey: "ai.provider") ?? "") ?? .apple {
-        didSet { UserDefaults.standard.set(aiProviderKind.rawValue, forKey: "ai.provider") }
+        didSet { if !Store.isOverridden { UserDefaults.standard.set(aiProviderKind.rawValue, forKey: "ai.provider") } }
     }
     /// Per-provider model overrides; empty means the kind's default.
     var aiModels: [String: String] = (UserDefaults.standard.data(forKey: "ai.models")
@@ -584,13 +584,13 @@ final class AppModel {
     }
     /// Base URL for a custom OpenAI-compatible provider.
     var aiCustomBaseURL: String = UserDefaults.standard.string(forKey: "ai.customBaseURL") ?? "" {
-        didSet { UserDefaults.standard.set(aiCustomBaseURL, forKey: "ai.customBaseURL") }
+        didSet { if !Store.isOverridden { UserDefaults.standard.set(aiCustomBaseURL, forKey: "ai.customBaseURL") } }
     }
     /// The Ask AI inspector's width (S-067): the system divider
     /// drags it between 300 and 720pt, and the choice is
     /// remembered across launches via this stored ideal width.
     var aiPanelWidth: Double = clampedAIPanelWidth(UserDefaults.standard.double(forKey: "ai.panelWidth")) {
-        didSet { UserDefaults.standard.set(aiPanelWidth, forKey: "ai.panelWidth") }
+        didSet { if !Store.isOverridden { UserDefaults.standard.set(aiPanelWidth, forKey: "ai.panelWidth") } }
     }
 
     static func clampedAIPanelWidth(_ width: Double) -> Double {
