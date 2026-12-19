@@ -103,7 +103,15 @@ struct ContentView: View {
         // The Updates badge draws the eye only when there is work (S-045).
         let badgeAccent = page == .updates && count > 0
         let row = HStack(spacing: Space.sm) {
-            Label(page.title, systemImage: page.symbol)
+            if page == .python {
+                // No SF snake exists; the emoji is the Python mark.
+                HStack(spacing: Space.sm) {
+                    Text("🐍").accessibilityHidden(true)
+                    Text(page.title)
+                }
+            } else {
+                Label(page.title, systemImage: page.symbol)
+            }
             Spacer(minLength: Space.sm)
             Text("\(count)")
                 .font(.caption)
@@ -764,6 +772,13 @@ struct AppIcon: View {
                 .resizable()
                 .interpolation(.high)
                 .frame(width: size, height: size)
+        } else if app.appKind == .python {
+            Text("🐍")
+                .font(.system(size: size * 0.62))
+                .frame(width: size, height: size)
+                .background(Color.secondary.opacity(0.12),
+                            in: RoundedRectangle(cornerRadius: Radius.sm, style: .continuous))
+                .accessibilityHidden(true)
         } else {
             Image(systemName: app.symbol)
                 .font(.system(size: size * 0.55))
