@@ -116,6 +116,21 @@ enum SeedData {
                 license: "MIT",
                 repositoryURL: "https://github.com/eknuth/cowsay-js"),
             ScannedApp(
+                name: "ripgrep", kind: .rust,
+                path: "/Users/jalal/.cargo/bin/rg", sourceFolder: "/Users/jalal/.cargo/bin",
+                entryType: .binary,
+                version: "14.1.1", sizeBytes: 4_100_000,
+                formula: "ripgrep",
+                summary: "Recursively search directories for a regex pattern",
+                homepage: "https://github.com/BurntSushi/ripgrep",
+                executablePaths: ["/Users/jalal/.cargo/bin/rg"],
+                latestVersion: "15.1.0", license: "Unlicense OR MIT",
+                repositoryURL: "https://github.com/BurntSushi/ripgrep"),
+            ScannedApp(
+                name: "cargo", kind: .rust,
+                path: "/Users/jalal/.cargo/bin/cargo", sourceFolder: "/Users/jalal/.cargo/bin",
+                entryType: .binary, sizeBytes: 12_000_000, isCore: true),
+            ScannedApp(
                 name: "gone", kind: .npm,
                 path: "\(fnm)/bin/gone", sourceFolder: "\(fnm)/bin",
                 entryType: .symlink, symlinkTarget: "\(fnm)/lib/node_modules/gone/bin/gone"),
@@ -219,6 +234,10 @@ enum SeedData {
         // row, callout above its working Update button.
         if ProcessInfo.processInfo.environment["APP_CORE_DETAIL"] == "1" {
             model.selection = inserted.first { $0.name == "git" && $0.appKind == .brew }?.uuid
+        }
+        // Snapshot-only Rust detail (S-060): the seeded crate row.
+        if ProcessInfo.processInfo.environment["APP_RUST_DETAIL"] == "1" {
+            model.selection = inserted.first { $0.name == "ripgrep" }?.uuid
         }
         // Snapshot-only no-dependencies detail (S-058): backup.py
         // has neither Depends On nor Used By content.

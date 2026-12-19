@@ -1638,6 +1638,50 @@ UX:
 - Access: icon-only Refresh keeps its accessibility label;
   moved menus keep their labels and active-count announcements
 
+## M27 — Rust cargo binaries
+
+### S-060 Cargo-installed binaries: discover, explain, update, remove
+As a Rust user, binaries installed with `cargo install` appear
+on their own Rust page with crate name (ripgrep, not its `rg`
+bin), version from cargo's own install record, and summary —
+and I can update (`cargo install <crate> --force`) and remove
+(`cargo uninstall <crate>`) them through Cargo itself, while
+rustup proxies (cargo, rustc, …) are Core and never offered
+removal. Toolchains and project checkouts are out of scope.
+Screens: rust-light.png (seeded ripgrep: rg bin, Major update)
+Depends: S-052 (Bun managed-kind pattern), S-049 (action bar)
+Acceptance:
+- [unit] `.crates2.json` (captured from cargo 1.100) and legacy
+  `.crates.toml` parse to crate/version/bins; two bins of one
+  crate group into one row; rustup proxies classify Core;
+  manual binaries in `~/.cargo/bin` stay individual rows with
+  no crate; Cargo commands are exactly `install --force` /
+  `uninstall`; crates.io `max_stable_version` parses.
+- [self] A grouped Rust row updates via `cargo install
+  <crate> --force` and removes via `cargo uninstall <crate>`
+  (fake runner), its removal plan lists every bin file, and
+  update checks route Rust rows to crates.io.
+- [manual] Verified live with a temporary minimal rustup +
+  local two-bin crate (install/update/uninstall, schema
+  captured), then the toolchain was removed: no trace left
+  on this Mac. A real registry crate's update/remove on a
+  Rust machine remains the standing check.
+- [snap] Rust page lists the seeded crate grouped by crate
+  name; detail shows Latest, bump badge, and link buttons.
+Status: done
+
+UX:
+- Flow: scan -> Rust page -> select -> header slot checks
+  crates.io / updates via cargo -> trash confirms
+  `cargo uninstall <crate>` with every bin file listed
+- Surface: sidebar Sources gains "Rust"; Kind label "Rust";
+  Technical Details shows the Crate when it differs from the
+  row name
+- States: proxies/manual binaries have no Update/Remove;
+  unknown crate = version "—", discover-only
+- Words: Kind/page "Rust", field "Crate"
+- Access: same labels/announcements as other managed kinds
+
 ## Later
 - S-040 Open-source release: final name and bundle ID, notarized DMG,
   README with screenshots. Preceded by a full `mac-design` audit pass

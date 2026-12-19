@@ -125,6 +125,13 @@ public enum LatestVersionParser {
     private struct Empty: Decodable {}
 
     public static func latestStable(from data: Data) -> String? {
+        // crates.io documents carry crate.max_stable_version (S-060).
+        if let object = try? JSONSerialization.jsonObject(with: data),
+           let document = object as? [String: Any],
+           let crate = document["crate"] as? [String: Any],
+           let stable = crate["max_stable_version"] as? String, !stable.isEmpty {
+            return stable
+        }
         guard let document = try? JSONDecoder().decode(RegistryDocument.self, from: data) else { return nil }
         if let latest = document.distTags?["latest"], !latest.isEmpty {
             return latest
@@ -134,6 +141,29 @@ public enum LatestVersionParser {
             Semver(string: version) != nil && !version.contains("-")
         }
         return stable.max { Semver(string: $0)! < Semver(string: $1)! }
+    }
+}
+
+/// Fetches crates.io documents (`crates.io/api/v1/crates/<name>`,
+/// S-060). crates.io requires a descriptive User-Agent.
+public struct CratesIoRegistryFetcher: RegistryFetching {
+    private let session: URLSession
+
+    public init(session: URLSession = .shared) {
+        self.session = session
+    }
+
+    public func registryData(package: String) async throws -> Data {
+        let escaped = package.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? package
+        guard let url = URL(string: "https://crates.io/api/v1/crates/\(escaped)") else {
+            throw VersionCheckError.invalidResponse
+        }
+        var request = URLRequest(url: url)
+        request.setValue("PackageHunter/1.0", forHTTPHeaderField: "User-Agent")
+        let (data, response) = try await session.data(for: request)
+        guard let http = response as? HTTPURLResponse else { throw VersionCheckError.invalidResponse }
+        guard http.statusCode == 200 else { throw VersionCheckError.httpStatus(http.statusCode) }
+        return data
     }
 }
 

@@ -37,6 +37,8 @@ for milestone 1; later stories add terms before they are built.
 | Command Palette | The ⌘K overlay for running commands and jumping to packages by name | Spotlight (in-app), Quick Actions |
 | Search Scope | All / Installed / Outdated / Favorites narrowing inside the search field | Segment, Tab |
 | Bun | Packages installed globally with Bun (`bun add -g`, under `~/.bun/install/global`), managed by Bun itself — not npm | Bun (app), bunx |
+| Rust | Binaries installed with Cargo (`cargo install`, under `~/.cargo/bin`), managed by Cargo itself; named by crate, not bin (ripgrep, not `rg`) | Cargo, crates.io |
+| Crate | The Rust package a cargo-installed binary came from, with the version Cargo recorded for it | Rust Package (the row is the crate) |
 | Updates Available | The Library page listing everything with a newer version known — checked npm updates and brew-reported outdated formulae/casks | Pending Updates |
 | Storage | The Maintenance page grouping every found app by Kind, largest first, with each group's total size | Disk Usage |
 | Swift Binaries | Commands installed with `swift package install` (`~/.swiftpm/bin`) — the Kind "Swift"; not Swift Packages, which are source checkouts | Swift (page title) |

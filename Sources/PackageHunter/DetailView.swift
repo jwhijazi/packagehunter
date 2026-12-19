@@ -32,7 +32,7 @@ enum UpdateState: Equatable {
             return .updateAvailable(latest: app.latestVersion)
         }
         if !app.isOutdated,
-           (app.appKind == .npm || app.appKind == .bun || app.appKind == .brew), let checkedAt = app.lastCheckedAt {
+           (app.appKind == .npm || app.appKind == .bun || app.appKind == .rust || app.appKind == .brew), let checkedAt = app.lastCheckedAt {
             return .upToDate(checkedAt: checkedAt)
         }
         return .unknown
@@ -291,10 +291,10 @@ struct AppDetail: View {
                     let homepageLink: String? = (!app.homepage.isEmpty
                         && !(app.appKind == .swiftPackage && app.homepage == app.repositoryURL))
                         ? app.homepage : nil
-                    let releaseLink: String? = (app.appKind == .npm || app.appKind == .bun)
+                    let releaseLink: String? = (app.appKind == .npm || app.appKind == .bun || app.appKind == .rust)
                         ? FolderScanner.releaseNotesURL(repository: app.repositoryURL) : nil
                     let repositoryLink: String? = {
-                        if app.appKind == .npm || app.appKind == .bun {
+                        if app.appKind == .npm || app.appKind == .bun || app.appKind == .rust {
                             return (!app.repositoryURL.isEmpty && app.repositoryURL != app.homepage
                                 && releaseLink == nil) ? app.repositoryURL : nil
                         }
@@ -485,8 +485,8 @@ struct AppDetail: View {
                                 .font(.caption)
                                 .foregroundStyle(.secondary)
                         }
-                        if app.appKind == .brew && !app.formula.isEmpty && app.formula != app.name {
-                            LabeledContent(app.isCask ? "Cask" : "Formula") {
+                        if (app.appKind == .brew || app.appKind == .rust) && !app.formula.isEmpty && app.formula != app.name {
+                            LabeledContent(app.appKind == .rust ? "Crate" : (app.isCask ? "Cask" : "Formula")) {
                                 Text(app.formula).textSelection(.enabled)
                             }
                         }
@@ -586,7 +586,8 @@ struct AppDetail: View {
     private func primarySlot(_ app: DiscoveredApp, state: UpdateState) -> some View {
         UpdatePrimarySlot(
             state: state,
-            allowsCheck: app.appKind == .npm || app.appKind == .bun,
+            allowsCheck: app.appKind == .npm || app.appKind == .bun
+                || (app.appKind == .rust && !app.formula.isEmpty),
             allowsGitUpdate: app.appKind == .swiftPackage && app.isGitRepo,
             onUpdate: { PackageAction.update.perform(for: app, model: model) },
             onCheck: { PackageAction.check.perform(for: app, model: model) },
@@ -600,7 +601,7 @@ struct AppDetail: View {
     /// rebuild from brew's installed list (Homebrew).
     private func refreshUpdateCheck(_ app: DiscoveredApp) {
         switch app.appKind {
-        case .npm, .bun:
+        case .npm, .bun, .rust:
             PackageAction.check.perform(for: app, model: model)
         case .brew:
             model.scanNow()

@@ -26,6 +26,10 @@ public enum CoreClassifier {
         "brew", "node", "npm", "corepack", "yarn", "pnpm", "bun", "deno",
         // Version managers and toolchains.
         "fnm", "mise", "asdf", "volta", "rustup", "cargo", "uv", "uvx",
+        // rustup proxies living in ~/.cargo/bin (S-060)
+        "rustc", "rustdoc", "rustfmt", "clippy-driver", "cargo-clippy",
+        "cargo-fmt", "cargo-miri", "rust-gdb", "rust-gdbgui", "rust-lldb",
+        "rls", "rust-analyzer",
         // The VCS and toolchain other tools shell out to.
         "git", "swift",
         // Shells.
@@ -47,6 +51,7 @@ public enum CoreClassifier {
         if sourceFolder.contains("/.volta/") || sourceFolder.contains("/.bun/")
             || sourceFolder.contains("/.npm-global") || sourceFolder.contains("/.local/share/mise/") { return true }
         if sourceFolder.hasSuffix(".swiftpm/bin") { return true }
+        if sourceFolder.hasSuffix(".cargo/bin") { return true }
         if symlinkTarget.contains("/Cellar/") { return true }
         if symlinkTarget.contains("node-versions/") { return true }
         if symlinkTarget.contains("/.local/share/uv/") { return true }

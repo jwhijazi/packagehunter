@@ -355,6 +355,37 @@ public enum ManagerCommands {
         return nil
     }
 
+    /// Update one Cargo-installed crate to the latest crates.io
+    /// version (S-060): a force reinstall of the newest release.
+    /// Verified against cargo 1.100 (reinstall replaces bins).
+    public static func cargoUpdate(cargo: String, package: String) -> ManagerCommand {
+        ManagerCommand(executable: cargo, arguments: ["install", "--force", package])
+    }
+
+    /// Remove one Cargo-installed crate through Cargo itself.
+    /// Removes every bin that crate installed.
+    public static func cargoRemove(cargo: String, package: String) -> ManagerCommand {
+        ManagerCommand(executable: cargo, arguments: ["uninstall", package])
+    }
+
+    /// Find the `cargo` executable the same way as npm: the
+    /// sibling in the app's own bin folder first, then the
+    /// default `~/.cargo/bin`, then the fixed Homebrew
+    /// prefixes. Never PATH. (In `~/.cargo/bin`, cargo is the
+    /// rustup proxy and forwards to the active toolchain.)
+    public static func resolveCargo(home: URL, sourceFolder: String) -> String? {
+        let fm = FileManager.default
+        func executable(_ path: String) -> String? {
+            fm.isExecutableFile(atPath: path) ? path : nil
+        }
+        if let sibling = executable("\(sourceFolder)/cargo") { return sibling }
+        if let installed = executable(home.appending(path: ".cargo/bin/cargo").path) { return installed }
+        for candidate in ["/opt/homebrew/bin/cargo", "/usr/local/bin/cargo"] {
+            if let found = executable(candidate) { return found }
+        }
+        return nil
+    }
+
     /// Pull one Swift package checkout fast-forward to its remote.
     public static func gitPullCommand(git: String, path: String) -> ManagerCommand {
         ManagerCommand(executable: git, arguments: ["-C", path, "pull", "--ff-only"])

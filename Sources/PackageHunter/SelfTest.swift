@@ -43,6 +43,13 @@ private struct RoutingFakeRunner: CommandRunning {
     }
 }
 
+/// A crates.io-shaped registry answer (S-060).
+private struct CratesFixtureFetcher: RegistryFetching {
+    func registryData(package: String) async throws -> Data {
+        Data(#"{"crate":{"name":"ripgrep","max_stable_version":"15.1.0"}}"#.utf8)
+    }
+}
+
 private struct FailingFetcher: RegistryFetching {
     func registryData(package: String) async throws -> Data {
         throw VersionCheckError.offline
@@ -462,6 +469,45 @@ enum SelfTest {
                 check("bun removal runs bun remove -g and drops the row",
                       bunRemoved && bunBox.commands.last?.arguments == ["remove", "-g", "bunpkg"]
                         && apps().first { $0.name == "bunpkg" } == nil)
+            }
+
+            // Rust crates route check/update/remove through Cargo (S-060).
+            model.insertScanned(ScannedApp(
+                name: "ripgrep", kind: .rust, path: "/Users/test/.cargo/bin/rg",
+                sourceFolder: "/Users/test/.cargo/bin", entryType: .binary,
+                version: "14.1.1", formula: "ripgrep",
+                executablePaths: ["/Users/test/.cargo/bin/rg", "/Users/test/.cargo/bin/rg2"]))
+            model.insertScanned(ScannedApp(
+                name: "cargo", kind: .rust, path: "/Users/test/.cargo/bin/cargo",
+                sourceFolder: "/Users/test/.cargo/bin", entryType: .binary, isCore: true))
+            if let rustApp = apps().first(where: { $0.name == "ripgrep" }) {
+                await model.performCheck(
+                    checker: VersionChecker(fetcher: LatestFetcher()),
+                    cratesChecker: VersionChecker(fetcher: CratesFixtureFetcher()),
+                    onlyUUID: rustApp.uuid, force: true)
+                check("rust update checks route to crates.io",
+                      rustApp.latestVersion == "15.1.0" && rustApp.lastCheckedAt != nil)
+                let rustBox = CommandBox()
+                let rustRunner = FakeRunner(box: rustBox, output: CommandOutput(exitCode: 0, stdout: "installed", stderr: ""))
+                let rustUpdated = await model.performUpdate(rustApp, runner: rustRunner, managerPath: "/fixture/bin/cargo")
+                check("rust update runs cargo install --force <crate>",
+                      rustUpdated && rustBox.commands.first?.arguments == ["install", "--force", "ripgrep"])
+                check("rust removal plan lists every bin file",
+                      model.removalPlan(for: rustApp, among: apps())
+                        == ["/Users/test/.cargo/bin/rg", "/Users/test/.cargo/bin/rg2"])
+                let rustRemoved = await model.performRemove(rustApp, runner: rustRunner, managerPath: "/fixture/bin/cargo",
+                                                            onSuccess: { context.delete(rustApp); try? context.save() })
+                check("rust removal runs cargo uninstall and drops the row",
+                      rustRemoved && rustBox.commands.last?.arguments == ["uninstall", "ripgrep"]
+                        && apps().first { $0.name == "ripgrep" } == nil)
+            }
+            if let cargoProxy = apps().first(where: { $0.name == "cargo" && $0.appKind == .rust }) {
+                check("rustup proxies are Core and never removable (S-060)",
+                      cargoProxy.isCore && !model.canRemove(cargoProxy)
+                        && model.coreMessage(for: cargoProxy)
+                            == "Core app — removal is disabled. Updates run through rustup.")
+                context.delete(cargoProxy)
+                try? context.save()
             }
 
             // Grouped npm rows: launch collapse + removal plan (S-053).

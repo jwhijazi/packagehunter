@@ -176,7 +176,7 @@ struct AppList: View {
     /// largest first, with each group's total for its header.
     private var storageGroups: [(kind: AppKind, title: String, total: Int64, apps: [DiscoveredApp])] {
         let order: [(AppKind, String)] = [
-            (.app, "Apps"), (.brew, "Homebrew"), (.npm, "npm"), (.bun, "Bun"),
+            (.app, "Apps"), (.brew, "Homebrew"), (.npm, "npm"), (.bun, "Bun"), (.rust, "Rust"),
             (.swiftPackage, "Swift Packages"), (.swift, "Swift Binaries"), (.shell, "Shell"),
         ]
         return order.compactMap { kind, title in

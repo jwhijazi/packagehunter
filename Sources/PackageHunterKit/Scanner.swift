@@ -4,6 +4,7 @@ import Foundation
 public enum AppKind: String, Codable, Sendable, CaseIterable {
     case npm
     case bun
+    case rust
     case shell
     case swift
     case brew
@@ -14,6 +15,7 @@ public enum AppKind: String, Codable, Sendable, CaseIterable {
         switch self {
         case .npm: "npm"
         case .bun: "Bun"
+        case .rust: "Rust"
         case .shell: "Shell"
         case .swift: "Swift"
         case .brew: "Homebrew"
@@ -174,6 +176,8 @@ public struct ScanFolder: Sendable, Equatable {
     public var url: URL
     /// Entries here are Swift binaries by definition (e.g. ~/.swiftpm/bin).
     public var isSwiftBin: Bool
+    /// Entries here are Cargo-installed binaries (e.g. ~/.cargo/bin).
+    public var isRustBin: Bool
     /// Entries here are GUI app bundles (e.g. /Applications).
     public var isApplications: Bool
     /// This folder is a root holding Swift package checkouts at
@@ -183,10 +187,11 @@ public struct ScanFolder: Sendable, Equatable {
     /// <project>/SourcePackages/checkouts/<package>.
     public var isDerivedData: Bool
 
-    public init(url: URL, isSwiftBin: Bool = false, isApplications: Bool = false,
+    public init(url: URL, isSwiftBin: Bool = false, isRustBin: Bool = false, isApplications: Bool = false,
                 isPackageRoot: Bool = false, isDerivedData: Bool = false) {
         self.url = url
         self.isSwiftBin = isSwiftBin
+        self.isRustBin = isRustBin
         self.isApplications = isApplications
         self.isPackageRoot = isPackageRoot
         self.isDerivedData = isDerivedData
@@ -207,6 +212,7 @@ public struct ScanFolder: Sendable, Equatable {
             ScanFolder(url: homeURL(".volta/bin")),
             ScanFolder(url: homeURL(".bun/bin")),
             ScanFolder(url: homeURL(".swiftpm/bin"), isSwiftBin: true),
+            ScanFolder(url: homeURL(".cargo/bin"), isRustBin: true),
             // GUI bundles live on their own page (S-036); Apple system
             // locations (/System/Applications, CoreServices) are not
             // scanned, mirroring the system-bin exclusion.
@@ -275,6 +281,11 @@ public struct FolderScanner: Sendable {
         // different prefixes stay two rows (S-053). A link whose
         // folder is gone stays an individual (broken) row.
         var npmGroups: [String: ScannedApp] = [:]
+        // Cargo bins group by crate + version (S-060): one crate
+        // may ship several bins, recorded in ~/.cargo/.crates2.json.
+        var rustGroups: [String: ScannedApp] = [:]
+        let rustInstallsByBin: [String: CargoInstall] = folders.first(where: { $0.isRustBin })
+            .map { CargoInstalls.load(cargoHome: $0.url.deletingLastPathComponent()) } ?? [:]
         for folder in folders {
             guard fileManager.fileExists(atPath: folder.url.path) else { continue }
             let entries: [URL]
@@ -285,7 +296,7 @@ public struct FolderScanner: Sendable {
                 continue
             }
             for entry in entries.sorted(by: { $0.lastPathComponent < $1.lastPathComponent }) {
-                guard let app = scanEntry(entry, in: folder) else { continue }
+                guard let app = scanEntry(entry, in: folder, rustInstallsByBin: rustInstallsByBin) else { continue }
                 if app.kind == .brew,
                    let info = BrewClassifier.classify(resolvedPath: app.symlinkTarget.isEmpty ? app.path : app.symlinkTarget) {
                     if var group = brewGroups[info.cellarPath] {
@@ -306,7 +317,7 @@ public struct FolderScanner: Sendable {
                             sourceFolder: app.sourceFolder, symlinkTarget: app.symlinkTarget)
                         brewGroups[info.cellarPath] = group
                     }
-                    onProgress?(apps.count + brewGroups.count + npmGroups.count)
+                    onProgress?(apps.count + brewGroups.count + npmGroups.count + rustGroups.count)
                     continue
                 }
                 if app.kind == .npm || app.kind == .bun,
@@ -329,12 +340,27 @@ public struct FolderScanner: Sendable {
                             sourceFolder: app.sourceFolder, symlinkTarget: app.symlinkTarget)
                         npmGroups[key] = group
                     }
-                    onProgress?(apps.count + brewGroups.count + npmGroups.count)
+                    onProgress?(apps.count + brewGroups.count + npmGroups.count + rustGroups.count)
+                    continue
+                }
+                if app.kind == .rust, !app.formula.isEmpty {
+                    let key = "\(app.formula)@\(app.version)"
+                    if var group = rustGroups[key] {
+                        if !group.executablePaths.contains(app.path) {
+                            group.executablePaths.append(app.path)
+                            rustGroups[key] = group
+                        }
+                    } else {
+                        var group = app
+                        group.executablePaths = [app.path]
+                        rustGroups[key] = group
+                    }
+                    onProgress?(apps.count + brewGroups.count + npmGroups.count + rustGroups.count)
                     continue
                 }
                 guard seenPaths.insert(app.path).inserted else { continue }
                 apps.append(app)
-                onProgress?(apps.count + brewGroups.count + npmGroups.count)
+                onProgress?(apps.count + brewGroups.count + npmGroups.count + rustGroups.count)
             }
         }
         for group in brewGroups.values.sorted(by: { $0.name < $1.name })
@@ -342,6 +368,10 @@ public struct FolderScanner: Sendable {
             apps.append(group)
         }
         for group in npmGroups.values.sorted(by: { $0.name < $1.name })
+        where seenPaths.insert(group.path).inserted {
+            apps.append(group)
+        }
+        for group in rustGroups.values.sorted(by: { $0.name < $1.name })
         where seenPaths.insert(group.path).inserted {
             apps.append(group)
         }
@@ -608,7 +638,8 @@ public struct FolderScanner: Sendable {
 
     // MARK: - One entry
 
-    private func scanEntry(_ entry: URL, in folder: ScanFolder) -> ScannedApp? {
+    private func scanEntry(_ entry: URL, in folder: ScanFolder,
+                           rustInstallsByBin: [String: CargoInstall] = [:]) -> ScannedApp? {
         let values = try? entry.resourceValues(forKeys: [.isSymbolicLinkKey, .isDirectoryKey, .isRegularFileKey])
         let isSymlink = values?.isSymbolicLink ?? false
         let isDirectory = values?.isDirectory ?? false
@@ -627,7 +658,9 @@ public struct FolderScanner: Sendable {
         let npmPackage = Self.npmPackage(in: resolved.path)
         let brewInfo = BrewClassifier.classify(resolvedPath: resolved.path)
         let kind: AppKind
-        if folder.isSwiftBin {
+        if folder.isRustBin {
+            kind = .rust
+        } else if folder.isSwiftBin {
             kind = .swift
         } else if folder.isApplications && isAppBundle {
             kind = .app
@@ -695,7 +728,7 @@ public struct FolderScanner: Sendable {
                     }
                 }
             }
-        case .shell, .swift:
+        case .shell, .swift, .rust:
             if isAppBundle {
                 sizeBytes = folderSize(entry)
             } else if isSymlink {
@@ -708,6 +741,18 @@ public struct FolderScanner: Sendable {
                 if entryType == .script {
                     runtimeRequirement = runtimeFromShebang(at: entry)
                 }
+            }
+            if kind == .rust, let install = rustInstallsByBin[entry.lastPathComponent] {
+                name = ItemTitle.clean(install.name)
+                version = install.version
+                formula = install.name
+                let metadata = Self.cargoPackageMetadata(
+                    crate: install.name, version: install.version,
+                    cargoHome: folder.url.deletingLastPathComponent(), fileManager: fileManager)
+                summary = metadata.summary
+                homepage = metadata.homepage
+                license = metadata.license
+                repositoryURL = metadata.repository
             }
         }
 
@@ -935,6 +980,35 @@ public struct FolderScanner: Sendable {
             return trimmed + "/releases"
         }
         return nil
+    }
+
+    /// Description/homepage/license/repository from a crate's
+    /// registry-source Cargo.toml (S-060), best-effort: the
+    /// extracted source may have been cleaned, and values may be
+    /// workspace-inherited (then they simply do not match).
+    static func cargoPackageMetadata(crate name: String, version: String, cargoHome: URL,
+                                     fileManager: FileManager) -> (summary: String, homepage: String,
+                                                                   license: String, repository: String) {
+        let empty = (summary: "", homepage: "", license: "", repository: "")
+        let srcRoot = cargoHome.appending(path: "registry/src", directoryHint: .isDirectory)
+        guard let indexes = try? fileManager.contentsOfDirectory(at: srcRoot, includingPropertiesForKeys: nil) else { return empty }
+        for index in indexes {
+            let manifest = index.appending(path: "\(name)-\(version)/Cargo.toml")
+            guard let text = try? String(contentsOf: manifest, encoding: .utf8) else { continue }
+            return (summary: SummaryExtractor.plainText(tomlStringValue("description", in: text)),
+                    homepage: normalizedHomepage(tomlStringValue("homepage", in: text)) ?? "",
+                    license: tomlStringValue("license", in: text),
+                    repository: normalizedHomepage(tomlStringValue("repository", in: text)) ?? "")
+        }
+        return empty
+    }
+
+    private static func tomlStringValue(_ key: String, in text: String) -> String {
+        guard let regex = try? NSRegularExpression(pattern: "\\b" + key + "\\s*=\\s*\"([^\"]*)\"") else { return "" }
+        let range = NSRange(text.startIndex..., in: text)
+        guard let match = regex.firstMatch(in: text, range: range),
+              let valueRange = Range(match.range(at: 1), in: text) else { return "" }
+        return String(text[valueRange]).trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
     /// The `description` field of a package's manifest, if any.
