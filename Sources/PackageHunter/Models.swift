@@ -586,6 +586,17 @@ final class AppModel {
     var aiCustomBaseURL: String = UserDefaults.standard.string(forKey: "ai.customBaseURL") ?? "" {
         didSet { UserDefaults.standard.set(aiCustomBaseURL, forKey: "ai.customBaseURL") }
     }
+    /// The Ask AI inspector's width (S-067): the system divider
+    /// drags it between 300 and 720pt, and the choice is
+    /// remembered across launches via this stored ideal width.
+    var aiPanelWidth: Double = clampedAIPanelWidth(UserDefaults.standard.double(forKey: "ai.panelWidth")) {
+        didSet { UserDefaults.standard.set(aiPanelWidth, forKey: "ai.panelWidth") }
+    }
+
+    static func clampedAIPanelWidth(_ width: Double) -> Double {
+        let stored = width > 0 ? width : 340
+        return min(max(stored, 300), 720)
+    }
     /// Threads, streaming state, and the typed-answer cache.
     var askAI = AskAIController()
 

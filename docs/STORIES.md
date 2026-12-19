@@ -1878,6 +1878,22 @@ Acceptance:
   menu shortcuts in this automation environment.
 Status: done
 
+### S-067 Resizable Ask AI panel with remembered width
+As the user, I can drag the panel's leading edge to give
+Ask AI more room (up to 720pt), and it reopens at the
+width I left it. (The .inspector column ignored every
+width it was given — preference, content frame, autosave
+clearing, all verified live — so the pane is a trailing
+overlay panel over the detail column with its own drag
+handle; narrow windows still get the sheet.)
+Acceptance:
+- [live] Dragging the handle widened the pane 600 -> 680pt
+  past the old 480pt cap; the width persisted to
+  ai.panelWidth and a preset 600pt was honored on launch.
+- [self] Widths clamp to 300...720 (0 reads as the 340
+  default); the narrow-window sheet is unaffected.
+Status: done
+
 ## Later
 - S-040 Open-source release: final name and bundle ID, notarized DMG,
   README with screenshots. Preceded by a full `mac-design` audit pass

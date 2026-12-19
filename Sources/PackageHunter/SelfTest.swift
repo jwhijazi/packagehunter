@@ -676,6 +676,11 @@ enum SelfTest {
                         && !aiContext.jsonText.contains("/Users/")
                         && aiClamped.verdict == .keep && aiClamped.suggestedAction == .none
                         && toolReply.hasPrefix("["))
+                check("ask ai panel width persists clamped to 300...720 (S-067)",
+                      AppModel.clampedAIPanelWidth(100) == 300
+                        && AppModel.clampedAIPanelWidth(900) == 720
+                        && AppModel.clampedAIPanelWidth(0) == 340
+                        && AppModel.clampedAIPanelWidth(500) == 500)
                 check("ask ai action is available and offers only the five read-only tools",
                       PackageAction.askAI.isAvailable(for: stateApp, model: model)
                         && Set(AIToolDefinition.readOnlyTools.map(\.name))

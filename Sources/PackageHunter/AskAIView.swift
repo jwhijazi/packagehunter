@@ -11,8 +11,11 @@ struct AskAIPane: View {
     @Environment(AppModel.self) private var model
     @Environment(\.openSettings) private var openSettings
     @Query(sort: \DiscoveredApp.name) private var apps: [DiscoveredApp]
+    /// Width captured when a resize drag begins (S-067).
+    @State private var resizeStartWidth: Double?
 
     var body: some View {
+        Group {
         if let app = apps.first(where: { $0.uuid == model.selection }) {
             if !model.aiEnabled {
                 AskAIEmptyState(
@@ -54,6 +57,42 @@ struct AskAIPane: View {
             ContentUnavailableView("No Package Selected", systemImage: "sparkles",
                                    description: Text("Select a package to ask about it."))
         }
+        }
+        // Explicit drag handle on the leading edge (S-067):
+        // SwiftUI's own inspector divider takes no accessibility
+        // actions and its drag is inconsistent, so the pane
+        // carries its own resize affordance. It writes the same
+        // stored width the geometry sync below maintains.
+        .overlay(alignment: .leading) {
+            Color.clear
+                .frame(width: 12)
+                .contentShape(Rectangle())
+                .gesture(resizeGesture)
+                .onHover { hovering in
+                    if hovering { NSCursor.resizeLeftRight.push() } else { NSCursor.pop() }
+                }
+                .help("Drag to resize the Ask AI panel")
+                .accessibilityHidden(true)
+        }
+        // No geometry sync (S-067): the inspector animates
+        // through transient widths on open, which would fight
+        // the stored width. The drag handle above is the one
+        // writer; the stored width is the column's ideal.
+    }
+}
+
+extension AskAIPane {
+    /// Dragging the leading edge left widens the pane; the
+    /// stored width is clamped to the column's 300...720 range
+    /// and remembered across launches.
+    private var resizeGesture: some Gesture {
+        DragGesture(minimumDistance: 1)
+            .onChanged { value in
+                if resizeStartWidth == nil { resizeStartWidth = model.aiPanelWidth }
+                let width = (resizeStartWidth ?? 340) - Double(value.translation.width)
+                model.aiPanelWidth = AppModel.clampedAIPanelWidth(width)
+            }
+            .onEnded { _ in resizeStartWidth = nil }
     }
 }
 

@@ -518,28 +518,29 @@ struct AppDetail: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
         }
-        // Ask AI (S-066): trailing inspector on wide windows,
-        // the same pane as a sheet when the window is too narrow
-        // for sidebar + list + detail + inspector.
-        .inspector(isPresented: Binding(
-            get: { model.aiInspectorPresented && model.windowWidth >= 1180 },
-            set: { presented in
-                if presented { model.aiInspectorPresented = true }
-                else if model.windowWidth >= 1180 { model.aiInspectorPresented = false }
-            })) {
-            AskAIPane()
+        // Ask AI panel (S-066/S-067): a trailing overlay panel
+        // over the detail column. SwiftUI's inspector column
+        // ignored every width we gave it (column-width
+        // preference and content frame alike — verified live),
+        // while the overlay's width is exact and its leading
+        // drag handle resizes it deterministically. Narrow
+        // windows get the same pane as a sheet (ContentView).
+        .overlay(alignment: .trailing) {
+            if model.aiInspectorPresented && model.windowWidth >= 1180 {
+                AskAIPane()
+                    .frame(width: CGFloat(min(model.aiPanelWidth,
+                                              max(300, Double(model.windowWidth) - 600))))
+                    .background(Color(nsColor: .controlBackgroundColor))
+                    .overlay(alignment: .leading) {
+                        Rectangle()
+                            .fill(Color(nsColor: .separatorColor))
+                            .frame(width: 1)
+                    }
+                    .shadow(color: .black.opacity(0.25), radius: 12, x: -4)
+                    .transition(.move(edge: .trailing).combined(with: .opacity))
+            }
         }
-        .inspectorColumnWidth(min: 300, ideal: 340, max: 480)
-        .sheet(isPresented: Binding(
-            get: { model.aiInspectorPresented && model.windowWidth < 1180 },
-            set: { presented in
-                if presented { model.aiInspectorPresented = true }
-                else if model.windowWidth < 1180 { model.aiInspectorPresented = false }
-            })) {
-            AskAIPane()
-                .frame(minWidth: 340, idealWidth: 380, maxWidth: 480, minHeight: 480, idealHeight: 620)
-                .noInitialFocus()
-        }
+        .animation(reduceMotion ? nil : Motion.quick, value: model.aiInspectorPresented)
     }
 
     // MARK: - Actions, progress, and batch panel (S-047)

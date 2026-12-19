@@ -21,6 +21,16 @@ struct ContentView: View {
         } detail: {
             AppDetail()
         }
+        .sheet(isPresented: Binding(
+            get: { model.aiInspectorPresented && model.windowWidth < 1180 },
+            set: { presented in
+                if presented { model.aiInspectorPresented = true }
+                else if model.windowWidth < 1180 { model.aiInspectorPresented = false }
+            })) {
+            AskAIPane()
+                .frame(minWidth: 340, idealWidth: 380, maxWidth: 560, minHeight: 480, idealHeight: 620)
+                .noInitialFocus()
+        }
         .task {
             AgentRouter.model = model
             AgentSocket.listen { AgentRouter.handle($0) }
