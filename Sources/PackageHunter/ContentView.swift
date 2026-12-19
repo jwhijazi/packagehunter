@@ -259,7 +259,7 @@ struct AppList: View {
 
     private var toolbarTier: ToolbarTier {
         if model.windowWidth >= 1350 { return .wide }
-        if model.windowWidth >= 1000 { return .medium }
+        if model.windowWidth >= 980 { return .medium }
         return .narrow
     }
 
@@ -608,10 +608,11 @@ struct AppList: View {
 
     @ToolbarContentBuilder
     private var listToolbar: some ToolbarContent {
-            // Refresh first, then Check, then the prominent
-            // Update — labels shorten by tier (S-064) so the
-            // cluster never overlaps at any window width.
-            ToolbarItem {
+            // One grouped glass cluster (S-065): Refresh, Check,
+            // and Update together, compact at medium/narrow and
+            // fully labeled only when wide. Update carries the
+            // accent as tinted text, not a filled pill.
+            ToolbarItemGroup(placement: .automatic) {
                 Button { model.scanNow() } label: {
                     Label("Refresh List", systemImage: "arrow.clockwise")
                         .labelStyle(.iconOnly)
@@ -619,22 +620,18 @@ struct AppList: View {
                 .help("Rescan the known folders and rebuild the list (⌘R)")
                 .accessibilityLabel("Refresh List")
                 .disabled(model.isScanning)
-            }
-            ToolbarItem {
                 Button { model.checkForUpdates() } label: {
                     switch toolbarTier {
-                    case .wide, .medium:
+                    case .wide:
                         Label("Check for Updates", systemImage: "arrow.down.circle")
                             .labelStyle(.titleAndIcon)
-                    case .narrow:
+                    case .medium, .narrow:
                         Image(systemName: "arrow.down.circle")
                     }
                 }
                 .help("Ask the package registries for the latest version of each managed package")
                 .accessibilityLabel("Check for Updates")
                 .disabled(model.isCheckingUpdates || model.isScanning)
-            }
-            ToolbarItem {
                 Button { model.requestUpdateAllConfirmation(among: apps) } label: {
                     switch toolbarTier {
                     case .wide:
@@ -654,7 +651,7 @@ struct AppList: View {
                         }
                     }
                 }
-                .buttonStyle(.borderedProminent)
+                .foregroundStyle(Palette.accentText)
                 .help(pending.isEmpty ? "No updates available — press Check for Updates first" : "Update \(pending.count) package\(pending.count == 1 ? "" : "s")")
                 .accessibilityLabel(pending.isEmpty ? "Update All" : "Update All, \(pending.count) pending")
                 .disabled(pending.isEmpty || model.updatingUUID != nil || model.isCheckingUpdates || model.isBatchRemoving)

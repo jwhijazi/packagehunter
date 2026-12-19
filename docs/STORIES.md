@@ -1821,6 +1821,25 @@ UX:
   "Update All (n)" -> "Update (n)" -> count only
 - Access: full labels in help tips and VoiceOver at all tiers
 
+## M32 — Calmer toolbar
+
+### S-065 Compact grouped toolbar cluster
+As the user, Refresh, Check, and Update sit in one grouped
+glass cluster with compact labels — Refresh icon, check icon
+at medium/narrow, Update as accent-tinted text without the
+filled pill — so the toolbar stays light and nothing merges
+or overlaps at any width. Full text returns only when wide.
+Screens: default (medium), 760pt narrow, 1500pt wide captures
+Depends: S-064 (tiers)
+Acceptance:
+- [snap] At 1100pt the cluster reads [refresh][check icon]
+  [Update (n)] in one glass pill with the search field
+  beside it; at 760pt the same cluster with icon+count
+  Update; at >=1350pt full Check/Update All text returns.
+- [snap] No filled green pill; Update's accent tint and
+  count still distinguish it; disabled (no pending) dims.
+Status: done
+
 ## Later
 - S-040 Open-source release: final name and bundle ID, notarized DMG,
   README with screenshots. Preceded by a full `mac-design` audit pass
