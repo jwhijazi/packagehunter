@@ -733,7 +733,7 @@ extension AppModel {
             return
         }
         removeTask = Task { @MainActor in
-            if await self.performRemove(app, runner: ProcessCommandRunner(), managerPath: resolvedManagerPath ?? "git", onSuccess: { self.scanNow() }) {
+            if await self.performRemove(app, runner: ProcessCommandRunner(), managerPath: resolvedManagerPath ?? "git", onSuccess: { self.rescanSources(of: [app]) }) {
                 // performRemove already handed off to the rescan.
             }
         }
@@ -744,8 +744,9 @@ extension AppModel {
     }
 
     /// One removal attempt behind the `CommandRunning` seam. On
-    /// success the injected `onSuccess` runs (the UI rescans, which
-    /// drops the row; tests delete the fixture row instead). The
+    /// success the injected `onSuccess` runs (the UI rescans the app's
+    /// source folder, which drops the row; tests delete the fixture
+    /// row instead). The
     /// exact command and its streamed output land in the operation
     /// log; a toast reports the outcome (S-047).
     func performRemove(_ app: DiscoveredApp, runner: any CommandRunning, managerPath: String,
@@ -865,10 +866,16 @@ extension AppModel {
         let pending = apps.filter { batchRemovePendingUUIDs.contains($0.uuid) }
         guard !pending.isEmpty else { return }
         batchRemoveTask = Task { @MainActor in
+            var removedApps: [DiscoveredApp] = []
             let removed = await self.performRemoveBatch(
                 pending: pending, runner: ProcessCommandRunner(),
-                managerPathFor: { self.managerPath(for: $0) })
-            if removed > 0 { self.scanNow() }
+                managerPathFor: { self.managerPath(for: $0) },
+                onRemoved: { removedApps.append($0) })
+            if !removedApps.isEmpty {
+                self.rescanSources(of: removedApps)
+            } else if removed > 0 {
+                self.scanNow()
+            }
         }
     }
 
@@ -885,7 +892,8 @@ extension AppModel {
     /// many were removed; a failure never stops the rest.
     @discardableResult
     func performRemoveBatch(pending: [DiscoveredApp], runner: any CommandRunning,
-                            managerPathFor: (DiscoveredApp) -> String?) async -> Int {
+                            managerPathFor: (DiscoveredApp) -> String?,
+                            onRemoved: ((DiscoveredApp) -> Void)? = nil) async -> Int {
         guard !isBatchRemoving else { return 0 }
         isBatchRemoving = true
         batchRemoveDoneCount = 0
@@ -904,6 +912,7 @@ extension AppModel {
             } else if await performRemove(app, runner: runner, managerPath: resolved ?? "git",
                                            showsToast: false) {
                 successes += 1
+                onRemoved?(app)
                 var remaining = selectedUUIDs
                 remaining.remove(app.uuid)
                 setSelectedUUIDs(remaining, orderedBy: pending.map(\.uuid))

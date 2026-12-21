@@ -281,6 +281,65 @@ enum SelfTest {
             model.replaceAll(with: [beta])
             check("a rescan drops apps that are gone", apps().map(\.name) == ["beta"])
 
+            // Removing one package rescan only the source folder it
+            // came from: the removed row drops, its sibling survives
+            // with its star, and rows/files in other sources stay as is.
+            let rawTemp = FileManager.default.temporaryDirectory.path
+            let canonicalTemp = rawTemp.hasPrefix("/var/") ? "/private" + rawTemp : rawTemp
+            let rescanRoot = URL(filePath: canonicalTemp, directoryHint: .isDirectory)
+                .appending(path: "ph-rescan-\(UUID().uuidString)", directoryHint: .isDirectory)
+            let rescanBin = rescanRoot.appending(path: "bin", directoryHint: .isDirectory)
+            let rescanOther = rescanRoot.appending(path: "other", directoryHint: .isDirectory)
+            try? FileManager.default.createDirectory(at: rescanBin, withIntermediateDirectories: true)
+            try? FileManager.default.createDirectory(at: rescanOther, withIntermediateDirectories: true)
+            func writeExecutable(_ url: URL) {
+                try? Data("#!/bin/sh\n".utf8).write(to: url)
+                try? FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: url.path)
+            }
+            let keepBin = rescanBin.appending(path: "keep")
+            let goneBin = rescanBin.appending(path: "gone")
+            writeExecutable(keepBin)
+            writeExecutable(goneBin)
+            writeExecutable(rescanOther.appending(path: "newcomer"))
+            for (name, url) in [("keep", keepBin), ("gone", goneBin)] {
+                model.insertScanned(ScannedApp(
+                    name: name, kind: .shell, path: url.path,
+                    sourceFolder: rescanBin.path, entryType: .binary))
+            }
+            model.insertScanned(ScannedApp(
+                name: "unrelated", kind: .shell,
+                path: rescanOther.appending(path: "unrelated").path,
+                sourceFolder: rescanOther.path, entryType: .binary))
+            let keepRow = apps().first { $0.name == "keep" }
+            keepRow?.isStarred = true
+            try? context.save()
+            if let goneRow = apps().first(where: { $0.name == "gone" }) {
+                try? FileManager.default.removeItem(at: goneBin)
+                model.rescanSources(of: [goneRow], home: rescanRoot,
+                                    folders: [ScanFolder(url: rescanBin)])
+                var waited = 0
+                while model.isScanning && waited < 200 {
+                    try? await Task.sleep(for: .milliseconds(10))
+                    waited += 1
+                }
+                let names = Set(apps().map(\.name))
+                let keepStarred = apps().first { $0.name == "keep" }?.isStarred == true
+                check("removing a package rescans only its source folder",
+                      !names.contains("gone") && names.contains("keep")
+                        && keepStarred
+                        && names.contains("unrelated") && !names.contains("newcomer"),
+                      "names=\(names.sorted()) keepStarred=\(keepStarred) keepPath=\(apps().first { $0.name == "keep" }?.path ?? "nil") bin=\(rescanBin.path)")
+            } else {
+                check("targeted rescan fixture row inserted", false)
+            }
+            for name in ["keep", "unrelated"] {
+                if let row = apps().first(where: { $0.name == name }) {
+                    context.delete(row)
+                }
+            }
+            try? context.save()
+            try? FileManager.default.removeItem(at: rescanRoot)
+
             // A pre-classifier row (isCore false) for a foundation tool:
             // refresh must mark it Core and block removal, while a
             // regular app stays removable.

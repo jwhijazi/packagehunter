@@ -696,19 +696,100 @@ final class AppModel {
 
     func scanNow() {
         guard !isScanning else { return }
+        let home = URL(filePath: NSHomeDirectory(), directoryHint: .isDirectory)
+        let folders = ScanFolder.knownFolders(home: home, customFolders: customFolders)
+        startScan(scanFolders: folders, contextFolders: folders, includesBrew: true,
+                  home: home, update: .all)
+    }
+
+    /// Re-scan only the folders the given apps came from, then replace
+    /// just the rows those folders own. Removing an npm package no
+    /// longer walks every Applications bundle and project checkout.
+    func rescanSources(of apps: [DiscoveredApp], home: URL? = nil,
+                       folders providedFolders: [ScanFolder]? = nil) {
+        guard !isScanning else { return }
+        let home = home ?? URL(filePath: NSHomeDirectory(), directoryHint: .isDirectory)
+        let allFolders = providedFolders
+            ?? ScanFolder.knownFolders(home: home, customFolders: customFolders)
+        var targets = ScanFolder.rescanFolders(for: apps.map(\.scannedView), among: allFolders)
+        guard !targets.isEmpty else {
+            scanNow()
+            return
+        }
+        let existing = (try? container.mainContext.fetch(FetchDescriptor<DiscoveredApp>())) ?? []
+        let owned = existing.filter { row in
+            targets.contains { $0.owns(row.scannedView) }
+        }
+        let needsBrew = apps.contains { $0.appKind == .brew }
+            || owned.contains { $0.appKind == .brew }
+        if needsBrew {
+            // Cask bundles live in /Applications, but brew owns them.
+            // Rebuild brew rows from brew's package list and its bin/
+            // sbin link folders instead of walking every app bundle.
+            targets.removeAll { $0.isApplications }
+            let brewSources = Set(existing.filter { $0.appKind == .brew }.map(\.sourceFolder))
+                .union(apps.filter { $0.appKind == .brew }.map(\.sourceFolder))
+            var addedBrewFolder = false
+            for path in brewSources where Self.isBinOrSbinFolder(path) {
+                let url = URL(filePath: path, directoryHint: .isDirectory).standardizedFileURL
+                let matches = allFolders.filter {
+                    $0.url.standardizedFileURL.path == url.path && !$0.isPackageRoot && !$0.isDerivedData
+                }
+                for folder in matches {
+                    if !targets.contains(folder) { targets.append(folder) }
+                    addedBrewFolder = true
+                }
+                let sibling = url.deletingLastPathComponent()
+                    .appending(path: "sbin", directoryHint: .isDirectory)
+                for folder in allFolders
+                where folder.url.standardizedFileURL.path == sibling.path && !folder.isPackageRoot {
+                    if !targets.contains(folder) { targets.append(folder) }
+                }
+            }
+            if !addedBrewFolder {
+                for folder in allFolders
+                where Self.isBrewPrefixBinOrSbin(folder.url.path) && !folder.isPackageRoot {
+                    if !targets.contains(folder) { targets.append(folder) }
+                }
+            }
+        }
+        guard !targets.isEmpty else {
+            scanNow()
+            return
+        }
+        startScan(scanFolders: targets, contextFolders: allFolders, includesBrew: needsBrew,
+                  home: home, update: .targeted(targets: targets, includesBrew: needsBrew))
+    }
+
+    private static func isBinOrSbinFolder(_ path: String) -> Bool {
+        let name = URL(filePath: path).lastPathComponent
+        return name == "bin" || name == "sbin"
+    }
+
+    private static func isBrewPrefixBinOrSbin(_ path: String) -> Bool {
+        ["/opt/homebrew/bin", "/opt/homebrew/sbin", "/usr/local/bin", "/usr/local/sbin"].contains(path)
+    }
+
+    private enum ScanUpdate {
+        case all
+        case targeted(targets: [ScanFolder], includesBrew: Bool)
+    }
+
+    private func startScan(scanFolders: [ScanFolder], contextFolders: [ScanFolder],
+                           includesBrew: Bool, home: URL, update: ScanUpdate) {
         isScanning = true
         hasScannedThisLaunch = true
         scannedCount = 0
         scanErrorLines = []
-        let home = URL(filePath: NSHomeDirectory(), directoryHint: .isDirectory)
-        let folders = ScanFolder.knownFolders(home: home, customFolders: customFolders)
         Task { @MainActor in
-            let result = await Task.detached(priority: .userInitiated) { [folders, home] in
+            let result = await Task.detached(priority: .userInitiated) {
+                [scanFolders, contextFolders, includesBrew, home] in
                 // One `brew info --installed` call makes the scan
                 // package-shaped (S-043); without a reachable brew
                 // the scanner still groups formulae by Cellar target.
                 var brewPackages: [BrewInstalledPackage] = []
-                if let brew = ManagerCommands.resolveBrew(home: home, sourceFolder: "/opt/homebrew/bin") {
+                if includesBrew,
+                   let brew = ManagerCommands.resolveBrew(home: home, sourceFolder: "/opt/homebrew/bin") {
                     let runner = ProcessCommandRunner()
                     var services: [String: String] = [:]
                     if let serviceOutput = try? await runner.run(ManagerCommands.brewServicesCommand(brew: brew)),
@@ -720,21 +801,43 @@ final class AppModel {
                         brewPackages = ManagerCommands.parseBrewInstalled(Data(output.stdout.utf8), services: services)
                     }
                 }
-                return FolderScanner(folders: folders, brewPackages: brewPackages).scan { count in
+                return FolderScanner(folders: contextFolders, brewPackages: brewPackages,
+                                     enumeratedFolders: scanFolders).scan { count in
                     Task { @MainActor in self.scannedCount = count }
                 }
             }.value
-            finishScan(result)
+            self.finishScan(result, update: update)
         }
     }
 
-    private func finishScan(_ result: ScanResult) {
-        replaceAll(with: result.apps)
+    private func finishScan(_ result: ScanResult, update: ScanUpdate) {
+        switch update {
+        case .all:
+            replaceAll(with: result.apps)
+        case .targeted(let targets, let includesBrew):
+            replaceTargeted(targets: targets, includesBrew: includesBrew, with: result.apps)
+        }
         refreshHealth()
         scanErrorLines = result.unreadableFolders.map { "Couldn't read \($0)" }
         scannedCount = result.apps.count
         isScanning = false
         autoCheckUpdatesIfNeeded()
+    }
+
+    private func replaceTargeted(targets: [ScanFolder], includesBrew: Bool,
+                                 with scanned: [ScannedApp]) {
+        let context = container.mainContext
+        let existing = (try? context.fetch(FetchDescriptor<DiscoveredApp>())) ?? []
+        let scannedPaths = Set(scanned.map(\.path))
+        var scopedIDs = Set<UUID>()
+        for row in existing {
+            if (includesBrew && row.appKind == .brew)
+                || targets.contains(where: { $0.owns(row.scannedView) })
+                || scannedPaths.contains(row.path) {
+                scopedIDs.insert(row.uuid)
+            }
+        }
+        replace(existing: existing, scopedIDs: scopedIDs, with: scanned, context: context)
     }
 
     /// Replace every stored app with a fresh scan. Stars and uuids
@@ -744,6 +847,15 @@ final class AppModel {
     func replaceAll(with scanned: [ScannedApp]) {
         let context = container.mainContext
         let existing = (try? context.fetch(FetchDescriptor<DiscoveredApp>())) ?? []
+        replace(existing: existing, scopedIDs: Set(existing.map(\.uuid)),
+                with: scanned, context: context)
+    }
+
+    /// Replace only the scoped rows with `scanned`, keeping every other
+    /// stored app untouched. Stars, uuids, and user-checked facts
+    /// survive by path just as in a full replace.
+    private func replace(existing: [DiscoveredApp], scopedIDs: Set<UUID>,
+                         with scanned: [ScannedApp], context: ModelContext) {
         let starredByPath = Dictionary(existing.map { ($0.path, $0.isStarred) }, uniquingKeysWith: { first, _ in first })
         let uuidByPath = Dictionary(existing.map { ($0.path, $0.uuid) }, uniquingKeysWith: { first, _ in first })
         // A checked latest version survives rescans (including the
@@ -760,8 +872,9 @@ final class AppModel {
         }, uniquingKeysWith: { first, _ in first })
         let checkedByPath = Dictionary(existing.map { ($0.path, $0.lastCheckedAt) }, uniquingKeysWith: { first, _ in first })
         let selectedUUID = selection
+        let unaffected = existing.filter { !scopedIDs.contains($0.uuid) }
 
-        for app in existing { context.delete(app) }
+        for app in existing where scopedIDs.contains(app.uuid) { context.delete(app) }
         var inserted: [DiscoveredApp] = []
         for item in scanned {
             let app = DiscoveredApp(scanned: item)
@@ -798,14 +911,14 @@ final class AppModel {
         }
         try? context.save()
 
-        let insertedUUIDs = inserted.map(\.uuid)
-        let surviving = selectedUUIDs.intersection(Set(insertedUUIDs))
+        let allUUIDs = unaffected.map(\.uuid) + inserted.map(\.uuid)
+        let surviving = selectedUUIDs.intersection(Set(allUUIDs))
         if !surviving.isEmpty {
-            setSelectedUUIDs(surviving, orderedBy: insertedUUIDs)
-        } else if let selectedUUID, insertedUUIDs.contains(selectedUUID) {
+            setSelectedUUIDs(surviving, orderedBy: allUUIDs)
+        } else if let selectedUUID, allUUIDs.contains(selectedUUID) {
             selection = selectedUUID
         } else {
-            selection = inserted.first?.uuid
+            selection = unaffected.first?.uuid ?? inserted.first?.uuid
         }
     }
 

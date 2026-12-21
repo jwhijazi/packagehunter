@@ -265,12 +265,85 @@ public struct ScanFolder: Sendable, Equatable {
         }
         return folders
     }
+
+    /// The folders a targeted rescan should read to refresh the stored
+    /// rows `apps` came from. Bin entries map to the known folder that
+    /// produced them. Swift packages use their own parent folder
+    /// (depth 1–2 still covers the same siblings) so removing one
+    /// package never walks every project root. Unknown sources keep
+    /// their folder with the flags their kind needs to classify its
+    /// entries again.
+    public static func rescanFolders(for apps: [ScannedApp], among known: [ScanFolder]) -> [ScanFolder] {
+        var result: [ScanFolder] = []
+        for app in apps {
+            let source = app.sourceFolder
+            guard !source.isEmpty else { continue }
+            let sourcePath = URL(filePath: source, directoryHint: .isDirectory).standardizedFileURL.path
+            let candidates: [ScanFolder]
+            if app.kind == .swiftPackage {
+                let exact = known.filter {
+                    ($0.isPackageRoot || $0.isDerivedData)
+                        && $0.url.standardizedFileURL.path == sourcePath
+                }
+                if let folder = exact.min(by: { $0.url.path.count < $1.url.path.count }) {
+                    candidates = [folder]
+                } else {
+                    candidates = [ScanFolder(url: URL(filePath: sourcePath, directoryHint: .isDirectory),
+                                             isPackageRoot: true)]
+                }
+            } else {
+                let matches = known.filter {
+                    $0.url.standardizedFileURL.path == sourcePath
+                }
+                // A custom folder appears as both a plain folder and a
+                // package root; bin entries come from the plain one.
+                let plain = matches.filter { !$0.isPackageRoot && !$0.isDerivedData }
+                if let folder = plain.first {
+                    candidates = [folder]
+                } else if let folder = matches.first {
+                    candidates = [folder]
+                } else {
+                    let isPythonRoot = app.kind == .python && app.formula.isEmpty
+                        && app.entryType == .packageFolder
+                        && app.path.hasPrefix(sourcePath + "/")
+                    candidates = [ScanFolder(
+                        url: URL(filePath: sourcePath, directoryHint: .isDirectory),
+                        isSwiftBin: app.kind == .swift,
+                        isRustBin: app.kind == .rust,
+                        isPythonRoot: isPythonRoot,
+                        isApplications: app.kind == .app)]
+                }
+            }
+            for folder in candidates where !result.contains(folder) {
+                result.append(folder)
+            }
+        }
+        return result
+    }
+
+    /// Whether a stored row was produced by this folder, so a targeted
+    /// rescan of the folder owns (replaces or drops) it.
+    public func owns(_ app: ScannedApp) -> Bool {
+        if isPackageRoot || isDerivedData {
+            guard app.kind == .swiftPackage else { return false }
+            let root = url.standardizedFileURL.path
+            let prefix = root.hasSuffix("/") ? root : root + "/"
+            return app.path.hasPrefix(prefix)
+        }
+        if app.sourceFolder == url.path { return true }
+        guard !app.sourceFolder.isEmpty else { return false }
+        return URL(filePath: app.sourceFolder).standardizedFileURL.path == url.standardizedFileURL.path
+    }
 }
 
 /// Scans bin folders for the apps Finder never shows. Pure Foundation
 /// logic: no SwiftUI, no SwiftData, so unit tests drive it with fixtures.
 public struct FolderScanner: Sendable {
     public var folders: [ScanFolder]
+    /// Folders whose entries are actually enumerated. Defaults to all
+    /// of `folders`; a targeted rescan passes every known folder for
+    /// classification context but reads only the source folders here.
+    public var enumeratedFolders: [ScanFolder]
     /// Packages from `brew info --json=v2 --installed` (S-043), when
     /// the caller could run brew; empty means filesystem-only, and
     /// Homebrew formulae are still grouped locally by Cellar target.
@@ -279,8 +352,10 @@ public struct FolderScanner: Sendable {
     // instance is itself documented thread-safe for these calls.
     private var fileManager: FileManager { .default }
 
-    public init(folders: [ScanFolder], brewPackages: [BrewInstalledPackage] = []) {
+    public init(folders: [ScanFolder], brewPackages: [BrewInstalledPackage] = [],
+                enumeratedFolders: [ScanFolder]? = nil) {
         self.folders = folders
+        self.enumeratedFolders = enumeratedFolders ?? folders
         self.brewPackages = brewPackages
     }
 
@@ -312,7 +387,7 @@ public struct FolderScanner: Sendable {
             .map { CargoInstalls.load(cargoHome: $0.url.deletingLastPathComponent()) } ?? [:]
         // Python roots are enumeration sources, not bin folders:
         // their subdirectories are installs/venvs, never entries.
-        for folder in folders where !folder.isPythonRoot && !folder.isUvToolRoot {
+        for folder in enumeratedFolders where !folder.isPythonRoot && !folder.isUvToolRoot {
             guard fileManager.fileExists(atPath: folder.url.path) else { continue }
             let entries: [URL]
             do {
@@ -432,7 +507,7 @@ public struct FolderScanner: Sendable {
         }
         // Python interpreter installs (S-061): one row per real
         // install under the uv/pyenv/mise/asdf roots.
-        for folder in folders where folder.isPythonRoot {
+        for folder in enumeratedFolders where folder.isPythonRoot {
             guard fileManager.fileExists(atPath: folder.url.path) else { continue }
             let entries = ((try? fileManager.contentsOfDirectory(
                 at: folder.url, includingPropertiesForKeys: [.isDirectoryKey])) ?? [])
@@ -453,7 +528,7 @@ public struct FolderScanner: Sendable {
         }
         // Swift package checkouts (S-034): folders holding a
         // Package.swift under the known roots / DerivedData.
-        for folder in folders where folder.isPackageRoot || folder.isDerivedData {
+        for folder in enumeratedFolders where folder.isPackageRoot || folder.isDerivedData {
             guard fileManager.fileExists(atPath: folder.url.path) else { continue }
             for dir in packageDirectories(in: folder) {
                 let app = scanPackage(at: dir)

@@ -581,3 +581,79 @@ func npmBinGrouping() {
     #expect(dead?.kind == .npm)
     #expect(dead?.entryType == .symlink)
 }
+
+@Test("Targeted rescan picks only the source folder a row came from")
+func rescanTargets() {
+    let fx = Fixture()
+    defer { fx.cleanup() }
+    let custom = fx.url("custom").path
+    let folders = ScanFolder.knownFolders(home: fx.root, customFolders: [custom])
+    let binRow = ScannedApp(name: "tool", kind: .shell,
+                            path: fx.url("bin/tool").path,
+                            sourceFolder: fx.url("bin").path, entryType: .binary)
+    let customRow = ScannedApp(name: "ctool", kind: .shell,
+                               path: "\(custom)/ctool", sourceFolder: custom, entryType: .binary)
+    let rustRow = ScannedApp(name: "rg", kind: .rust, path: "/elsewhere/bin/rg",
+                             sourceFolder: "/elsewhere/bin", entryType: .binary, formula: "ripgrep")
+    let packageRow = ScannedApp(name: "pkg", kind: .swiftPackage,
+                                path: fx.url("Developer/Project/pkg").path,
+                                sourceFolder: fx.url("Developer/Project").path,
+                                entryType: .packageFolder)
+    let picked = ScanFolder.rescanFolders(for: [binRow, customRow, rustRow, packageRow], among: folders)
+    // The bin rows map to their exact known folders: /opt/homebrew/bin
+    // is skipped here because there is no matching row for it.
+    #expect(picked.contains { $0.url.path == fx.url("bin").path && !$0.isPackageRoot })
+    // Custom folders appear twice (plain + package root); bin rows use
+    // the plain folder only.
+    #expect(picked.filter { $0.url.path == custom }.count == 1)
+    #expect(picked.first { $0.url.path == custom }?.isPackageRoot == false)
+    // Unknown rust source keeps the rust flag so crates still group.
+    #expect(picked.first { $0.url.path == "/elsewhere/bin" }?.isRustBin == true)
+    // Swift packages rescan their own parent folder, never the whole
+    // Developer root.
+    let packageFolder = picked.first { $0.url.path == fx.url("Developer/Project").path }
+    #expect(packageFolder?.isPackageRoot == true)
+    #expect(!picked.contains { $0.url.path == fx.url("Developer").path })
+
+    // Ownership: exact bin source and packages under a package root.
+    let binFolder = ScanFolder(url: fx.url("bin"))
+    #expect(binFolder.owns(binRow))
+    #expect(!binFolder.owns(packageRow))
+    let packageRoot = ScanFolder(url: fx.url("Developer/Project"), isPackageRoot: true)
+    #expect(packageRoot.owns(packageRow))
+    #expect(!packageRoot.owns(binRow))
+}
+
+@Test("Targeted scan reads context folders without enumerating them")
+func targetedScanContext() {
+    let fx = Fixture()
+    defer { fx.cleanup() }
+    fx.write(".local/share/uv/tools/ruff/uv-receipt.toml", """
+    [tool]
+    requirements = [{ name = "ruff" }]
+    entrypoints = [
+        { name = "ruff", install-path = "\(fx.url(".local/bin/ruff").path)", from = "ruff" },
+    ]
+    """)
+    fx.write(".local/share/uv/tools/ruff/lib/python3.15/site-packages/ruff-0.14.0.dist-info/METADATA", """
+    Metadata-Version: 2.4
+    Name: ruff
+    Version: 0.14.0
+    """)
+    fx.write(".local/share/uv/tools/ruff/bin/ruff", "binary", executable: true)
+    fx.link(".local/bin/ruff", to: fx.url(".local/share/uv/tools/ruff/bin/ruff").path)
+    fx.write(".local/share/uv/python/cpython-3.15.0/bin/python3.15", "binary", executable: true)
+
+    let context = [
+        ScanFolder(url: fx.url(".local/bin")),
+        ScanFolder(url: fx.url(".local/share/uv/tools"), isUvToolRoot: true),
+        ScanFolder(url: fx.url(".local/share/uv/python"), isPythonRoot: true),
+    ]
+    let result = FolderScanner(folders: context, enumeratedFolders: [context[0]]).scan()
+    let ruff = result.apps.first { $0.name == "ruff" }
+    #expect(ruff?.kind == .python)
+    #expect(ruff?.version == "0.14.0")
+    #expect(ruff?.formula == "ruff")
+    // The python root was context only: its interpreter row is not scanned.
+    #expect(result.apps.allSatisfy { $0.kind != .python || $0.formula == "ruff" })
+}
