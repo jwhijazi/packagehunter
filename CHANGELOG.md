@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.0.1 — December 21, 2026
+
+### Fixes
+- Removing a package now rescans only the source folder it came from
+  instead of the whole Mac, so the row disappears quickly and other apps
+  are left untouched. Batch removal rescans the source folders of every
+  removed package.
+- Fixed the one-line installer's launch step.
+
 ## 1.0.0 — December 19, 2026
 
 First public release: a native macOS package manager that discovers and

@@ -82,7 +82,7 @@ Press **⌥⌘I** (or the sparkles toolbar button) to open the resizable Ask AI 
 
 ### Option A — Download the DMG
 
-Grab the latest **`PackageHunter-1.0.0.dmg`** from [GitHub Releases](https://github.com/jwhijazi/packagehunter/releases/latest), open it, and drag PackageHunter into Applications.
+Grab the latest **`PackageHunter-1.0.1.dmg`** from [GitHub Releases](https://github.com/jwhijazi/packagehunter/releases/latest), open it, and drag PackageHunter into Applications.
 
 ### Option B — One shell command
 
